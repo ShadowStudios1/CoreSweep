@@ -1,0 +1,106 @@
+<Window x:Class="CoreSweep.Setup.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="CoreSweep Setup — Shadow Studios"
+        Icon="pack://application:,,,/Assets/CoreSweep.ico"
+        Width="580"
+        Height="470"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen"
+        Background="#0B0E14">
+    <Grid Margin="26,22,26,22">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,18">
+            <Image Source="pack://application:,,,/Assets/CoreSweep.ico" Width="44" Height="44" RenderOptions.BitmapScalingMode="HighQuality" />
+            <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="CoreSweep" FontSize="19" FontWeight="SemiBold" Foreground="#EDF2F7" />
+                    <Border Background="#182C26" BorderBrush="#10B981" BorderThickness="1" CornerRadius="5" Padding="6,2" Margin="10,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="v1.0.0" FontSize="10.5" FontWeight="SemiBold" Foreground="#34D399" />
+                    </Border>
+                </StackPanel>
+                <TextBlock x:Name="SubtitleText" Text="NTFS $MFT Storage Analyzer &amp; Intelligent Cleaner · Shadow Studios" FontSize="12" Foreground="#94A3B8" Margin="0,2,0,0" />
+            </StackPanel>
+        </StackPanel>
+
+        <!-- INSTALL OPTIONS PANEL -->
+        <Border x:Name="ConfigurePanel" Grid.Row="1" Background="#111620" BorderBrush="#1F293D" BorderThickness="1" CornerRadius="14" Padding="20">
+            <StackPanel>
+                <TextBlock Text="Installation Directory" FontSize="12.5" FontWeight="SemiBold" Foreground="#E2E8F0" Margin="0,0,0,8" />
+                <Grid Margin="0,0,0,16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="InstallPathBox" Grid.Column="0" Height="38" VerticalContentAlignment="Center" Padding="11,0"
+                             Background="#0B0E14" Foreground="#EDF2F7" CaretBrush="#10B981" BorderBrush="#28344B" BorderThickness="1" FontSize="12.5" />
+                    <Button x:Name="BrowseBtn" Grid.Column="1" Content="Browse..." Style="{StaticResource SecondaryBtn}" Margin="8,0,0,0" Click="OnBrowseClick" />
+                </Grid>
+
+                <TextBlock Text="Setup Options" FontSize="12.5" FontWeight="SemiBold" Foreground="#E2E8F0" Margin="0,0,0,6" />
+                <CheckBox x:Name="DesktopShortcutCheck" Content="Create Desktop shortcut" IsChecked="True" Style="{StaticResource DarkCheck}" />
+                <CheckBox x:Name="StartMenuShortcutCheck" Content="Create Start Menu shortcut &amp; register in Windows Apps" IsChecked="True" Style="{StaticResource DarkCheck}" />
+                <CheckBox x:Name="LaunchAfterCheck" Content="Launch CoreSweep immediately after installation" IsChecked="True" Style="{StaticResource DarkCheck}" />
+
+                <Border x:Name="RuntimeBanner" Background="#0F1D1B" BorderBrush="#1C3D34" BorderThickness="1" CornerRadius="9" Padding="12,9" Margin="0,14,0,0">
+                    <TextBlock x:Name="RuntimeBannerText" Text="✓ Microsoft Edge WebView2 Runtime ready · Elevated NTFS $MFT access enabled" FontSize="11.5" Foreground="#6EE7B7" TextWrapping="Wrap" />
+                </Border>
+            </StackPanel>
+        </Border>
+
+        <!-- UNINSTALL CONFIRM PANEL -->
+        <Border x:Name="UninstallPanel" Grid.Row="1" Visibility="Collapsed" Background="#111620" BorderBrush="#1F293D" BorderThickness="1" CornerRadius="14" Padding="20">
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="Uninstall CoreSweep" FontSize="16" FontWeight="SemiBold" Foreground="#EDF2F7" />
+                <TextBlock x:Name="UninstallPathDesc" Text="This will remove CoreSweep program files, shortcuts, and Windows Apps registration." FontSize="12.5" Foreground="#94A3B8" TextWrapping="Wrap" Margin="0,8,0,16" />
+                <CheckBox x:Name="RemoveUserDataCheck" Content="Also delete saved exclusion rules and audit history (%AppData%\CoreSweep)" IsChecked="False" Style="{StaticResource DarkCheck}" />
+            </StackPanel>
+        </Border>
+
+        <!-- ANIMATED PROGRESS PANEL -->
+        <Border x:Name="ProgressPanel" Grid.Row="1" Visibility="Collapsed" Background="#111620" BorderBrush="#1F293D" BorderThickness="1" CornerRadius="14" Padding="22">
+            <StackPanel VerticalAlignment="Center">
+                <Grid Margin="0,0,0,10">
+                    <TextBlock x:Name="ProgressHeading" Text="Installing CoreSweep..." FontSize="15.5" FontWeight="SemiBold" Foreground="#EDF2F7" HorizontalAlignment="Left" />
+                    <TextBlock x:Name="ProgressPercentText" Text="0%" FontSize="15" FontWeight="SemiBold" Foreground="#34D399" HorizontalAlignment="Right" />
+                </Grid>
+
+                <Border Height="11" Background="#1A2232" CornerRadius="6" ClipToBounds="True" Margin="0,4,0,12">
+                    <Border x:Name="ProgressFill" Width="0" HorizontalAlignment="Left" CornerRadius="6">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                <GradientStop Color="#10B981" Offset="0" />
+                                <GradientStop Color="#22D3EE" Offset="1" />
+                            </LinearGradientBrush>
+                        </Border.Background>
+                    </Border>
+                </Border>
+
+                <TextBlock x:Name="ProgressStatusText" Text="Preparing installation payload..." FontSize="12" Foreground="#94A3B8" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+        </Border>
+
+        <!-- COMPLETE PANEL -->
+        <Border x:Name="CompletePanel" Grid.Row="1" Visibility="Collapsed" Background="#111620" BorderBrush="#1D4438" BorderThickness="1" CornerRadius="14" Padding="22">
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock x:Name="CompleteTitle" Text="CoreSweep is Ready" FontSize="17" FontWeight="SemiBold" Foreground="#34D399" />
+                <TextBlock x:Name="CompleteDetail" Text="Installation succeeded cleanly. Shortcuts and Apps &amp; Features registration are complete." FontSize="12.5" Foreground="#CBD5E1" TextWrapping="Wrap" Margin="0,8,0,0" />
+            </StackPanel>
+        </Border>
+
+        <!-- Footer Buttons -->
+        <Grid Grid.Row="2" Margin="0,18,0,0">
+            <TextBlock Text="Open Source · MIT License · Shadow Studios" FontSize="11.5" Foreground="#64748B" VerticalAlignment="Center" HorizontalAlignment="Left" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="CancelBtn" Content="Cancel" Style="{StaticResource SecondaryBtn}" Margin="0,0,10,0" Click="OnCancelClick" />
+                <Button x:Name="ActionBtn" Content="Install CoreSweep" Style="{StaticResource PrimaryBtn}" Click="OnActionClick" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

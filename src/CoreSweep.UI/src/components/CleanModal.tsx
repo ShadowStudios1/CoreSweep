@@ -1,0 +1,239 @@
+import { useEffect } from 'react';
+import { CheckCircle, ShieldCheck, Trash, Warning, X } from '@phosphor-icons/react';
+import { AnimatePresence, motion } from 'motion/react';
+import type { CleanExecutionResult, CleanProgressEvent } from '../types/ipc';
+import { formatBytes, formatDuration, formatNumber } from '../utils/format';
+import { AnimatedBytes } from './AnimatedCounter';
+
+interface CleanModalProps {
+  open: boolean;
+  phase: 'confirm' | 'running' | 'done';
+  itemCount: number;
+  estimatedBytes: number;
+  permanentDelete: boolean;
+  customLabel?: string;
+  progress: CleanProgressEvent | null;
+  result: CleanExecutionResult | null;
+  onConfirm: () => void;
+  onClose: () => void;
+  onOpenGuides: () => void;
+}
+
+export function CleanModal({
+  open,
+  phase,
+  itemCount,
+  estimatedBytes,
+  permanentDelete,
+  customLabel,
+  progress,
+  result,
+  onConfirm,
+  onClose,
+  onOpenGuides,
+}: CleanModalProps) {
+  useEffect(() => {
+    if (!open || phase === 'running') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, phase, onClose]);
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Cleanup execution"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.16 }}
+          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <motion.div
+            initial={{ opacity: 0, transform: 'scale(0.96) translateY(8px)' }}
+            animate={{ opacity: 1, transform: 'scale(1) translateY(0px)' }}
+            exit={{ opacity: 0, transform: 'scale(0.96) translateY(6px)' }}
+            transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
+            className="w-full max-w-[560px] rounded-2xl bg-[#111620] border border-slate-200/[0.12] shadow-2xl overflow-hidden"
+          >
+            {/* Header */}
+            <div className="px-6 py-4 border-b border-slate-200/[0.07] flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                {phase === 'done' ? (
+                  <CheckCircle size={20} weight="fill" className="text-emerald-400" />
+                ) : (
+                  <ShieldCheck size={20} weight="fill" className="text-emerald-400" />
+                )}
+                <h3 className="text-[16px] font-semibold text-[#edf2f7]">
+                  {phase === 'confirm'
+                    ? 'Confirm Cleanup'
+                    : phase === 'running'
+                      ? 'Cleaning Selected Items...'
+                      : 'Cleanup Complete'}
+                </h3>
+              </div>
+              {phase !== 'running' && (
+                <button
+                  type="button"
+                  aria-label="Close modal"
+                  onClick={onClose}
+                  className="cs-btn w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-100 hover:bg-slate-200/[0.08]"
+                >
+                  <X size={16} />
+                </button>
+              )}
+            </div>
+
+            {/* Body */}
+            <div className="p-6 space-y-5">
+              {phase === 'confirm' && (
+                <>
+                  <div className="rounded-xl bg-[#0b0e14] border border-slate-200/[0.08] p-4 space-y-2">
+                    <div className="flex items-center justify-between text-[13px]">
+                      <span className="text-slate-400">Target</span>
+                      <span className="font-semibold text-[#edf2f7]">
+                        {customLabel ?? `${itemCount} selected items`}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[13px]">
+                      <span className="text-slate-400">Estimated Space to Reclaim</span>
+                      <span className="font-mono-num font-semibold text-emerald-400">
+                        {formatBytes(estimatedBytes)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[13px]">
+                      <span className="text-slate-400">Deletion Method</span>
+                      <span className={permanentDelete ? 'text-rose-300 font-medium' : 'text-slate-200'}>
+                        {permanentDelete ? 'Permanent Delete (Bypasses Recycle Bin)' : 'Move to Recycle Bin'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-start gap-2.5 text-[12px] text-slate-300 bg-emerald-500/8 border border-emerald-500/20 rounded-xl p-3.5">
+                    <ShieldCheck size={18} className="text-emerald-400 shrink-0 mt-0.5" />
+                    <span>
+                      4-Layer SafetyGuard will re-verify every path immediately before removal to block critical OS, browser, and excluded folders.
+                    </span>
+                  </div>
+                </>
+              )}
+
+              {phase === 'running' && (
+                <div className="space-y-4">
+                  <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-500 transition-[width] duration-150"
+                      style={{
+                        width: `${
+                          progress && progress.totalItems > 0
+                            ? Math.max(8, Math.round((progress.completedItems / progress.totalItems) * 100))
+                            : 25
+                        }%`,
+                      }}
+                    />
+                  </div>
+                  <div className="text-[12px] text-slate-300 truncate">
+                    Processing: <span className="font-medium text-[#edf2f7]">{progress?.currentTarget ?? 'Preparing...'}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-[12px] text-slate-400 font-mono-num">
+                    <span>{formatNumber(progress?.filesRemovedSoFar ?? 0)} files removed</span>
+                    <span className="text-emerald-400">{formatBytes(progress?.bytesReclaimedSoFar ?? 0)} freed</span>
+                  </div>
+                </div>
+              )}
+
+              {phase === 'done' && result && (
+                <div className="space-y-4">
+                  <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-5 text-center space-y-1">
+                    <span className="text-[12px] text-emerald-300 font-medium block">
+                      Space Reclaimed on Drive
+                    </span>
+                    <AnimatedBytes
+                      bytes={result.netDriveReclaimedBytes > 0 ? result.netDriveReclaimedBytes : result.reportedDeletedBytes}
+                      className="text-[30px] font-bold text-[#edf2f7]"
+                    />
+                    <p className="text-[12px] text-slate-400 font-mono-num">
+                      {formatNumber(result.deletedFileCount)} files removed in {formatDuration(result.elapsedMs)}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 text-[12px]">
+                    <div className="rounded-lg bg-[#0b0e14] border border-slate-200/[0.07] p-3">
+                      <span className="text-slate-500 block">Drive Free Before</span>
+                      <span className="font-mono-num text-[14px] text-slate-200 font-medium">
+                        {formatBytes(result.driveFreeBeforeBytes)}
+                      </span>
+                    </div>
+                    <div className="rounded-lg bg-[#0b0e14] border border-slate-200/[0.07] p-3">
+                      <span className="text-slate-500 block">Drive Free After</span>
+                      <span className="font-mono-num text-[14px] text-emerald-400 font-medium">
+                        {formatBytes(result.driveFreeAfterBytes)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {result.followUpGuides.length > 0 && (
+                    <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 p-3.5 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2 text-[12px] text-amber-200">
+                        <Warning size={16} className="text-amber-400 shrink-0" />
+                        <span>{result.followUpGuides.length} item(s) could not be deleted directly due to locks.</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenGuides();
+                        }}
+                        className="cs-btn shrink-0 px-3 py-1.5 rounded-lg bg-amber-500/20 text-amber-200 text-[12px] font-medium"
+                      >
+                        View Steps
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Footer */}
+            {phase !== 'running' && (
+              <div className="px-6 py-4 border-t border-slate-200/[0.07] flex items-center justify-end gap-2.5 bg-[#0e121a]">
+                {phase === 'confirm' ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={onClose}
+                      className="cs-btn min-h-[38px] px-4 rounded-lg bg-[#171d2a] hover:bg-[#1d2534] border border-slate-200/[0.1] text-slate-200 text-[13px] font-medium"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onConfirm}
+                      className="cs-btn min-h-[38px] px-4 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#07110d] text-[13px] font-semibold flex items-center gap-2"
+                    >
+                      <Trash size={15} weight="bold" />
+                      Confirm Clean
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="cs-btn min-h-[38px] px-5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#07110d] text-[13px] font-semibold"
+                  >
+                    Done
+                  </button>
+                )}
+              </div>
+            )}
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}

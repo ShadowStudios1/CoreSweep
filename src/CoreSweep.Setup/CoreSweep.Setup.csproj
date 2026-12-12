@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\CoreSweep.App\Assets\CoreSweep.ico</ApplicationIcon>
+    <AssemblyName>CoreSweep-Setup</AssemblyName>
+    <Product>CoreSweep Setup</Product>
+    <Authors>Shadow Studios</Authors>
+    <Company>Shadow Studios</Company>
+    <Version>1.0.0</Version>
+    <Description>Modern Windows Installer &amp; Uninstaller for CoreSweep</Description>
+    <PayloadZipPath Condition="'$(PayloadZipPath)' == ''">..\..\artifacts\CoreSweep-payload.zip</PayloadZipPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="..\CoreSweep.App\Assets\CoreSweep.ico" Link="Assets\CoreSweep.ico" />
+  </ItemGroup>
+
+  <ItemGroup Condition="Exists('$(PayloadZipPath)')">
+    <EmbeddedResource Include="$(PayloadZipPath)" LogicalName="CoreSweep.Payload.zip" />
+  </ItemGroup>
+
+</Project>

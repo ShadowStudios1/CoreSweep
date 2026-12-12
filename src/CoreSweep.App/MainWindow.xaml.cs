@@ -1,0 +1,92 @@
+﻿using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Interop;
+using Microsoft.Web.WebView2.Core;
+
+namespace CoreSweep.App;
+
+public partial class MainWindow : Window
+{
+    private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+    private const int DWMWA_CAPTION_COLOR = 35;
+    private const int DWMWA_TEXT_COLOR = 36;
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+    private IpcBridge? _bridge;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        SourceInitialized += OnSourceInitialized;
+        Loaded += OnLoaded;
+    }
+
+    private void OnSourceInitialized(object? sender, EventArgs e)
+    {
+        IntPtr hwnd = new WindowInteropHelper(this).Handle;
+        int useDark = 1;
+        DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref useDark, sizeof(int));
+
+        // COLORREF is 0x00BBGGRR -> #0B0E14 => 0x00140E0B
+        int captionColor = 0x00140E0B;
+        DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, ref captionColor, sizeof(int));
+
+        int textColor = 0x00F7F2ED;
+        DwmSetWindowAttribute(hwnd, DWMWA_TEXT_COLOR, ref textColor, sizeof(int));
+    }
+
+    private async void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            string userDataFolder = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "CoreSweep",
+                "WebView2");
+            Directory.CreateDirectory(userDataFolder);
+
+            var env = await CoreWebView2Environment.CreateAsync(null, userDataFolder);
+            await WebView.EnsureCoreWebView2Async(env);
+
+            var settings = WebView.CoreWebView2.Settings;
+            settings.AreDefaultContextMenusEnabled = false;
+            settings.IsZoomControlEnabled = false;
+            settings.AreBrowserAcceleratorKeysEnabled = false;
+            settings.IsStatusBarEnabled = false;
+#if DEBUG
+            settings.AreDevToolsEnabled = true;
+#else
+            settings.AreDevToolsEnabled = false;
+#endif
+
+            _bridge = new IpcBridge(WebView.CoreWebView2, Dispatcher);
+            WebView.CoreWebView2.WebMessageReceived += _bridge.OnWebMessageReceived;
+
+            string wwwroot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
+            if (Directory.Exists(wwwroot) && File.Exists(Path.Combine(wwwroot, "index.html")))
+            {
+                WebView.CoreWebView2.SetVirtualHostNameToFolderMapping(
+                    "coresweep.local",
+                    wwwroot,
+                    CoreWebView2HostResourceAccessKind.Allow);
+                WebView.CoreWebView2.Navigate("https://coresweep.local/index.html");
+            }
+            else
+            {
+                // Fallback during UI dev server
+                WebView.CoreWebView2.Navigate("http://localhost:5173");
+            }
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(
+                $"Failed to initialize WebView2 runtime:\n{ex.Message}",
+                "CoreSweep Startup Error",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+        }
+    }
+}

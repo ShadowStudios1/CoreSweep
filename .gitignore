@@ -1,0 +1,24 @@
+# .NET / Visual Studio
+bin/
+obj/
+publish/
+release/
+artifacts/
+*.user
+*.suo
+*.cache
+.vs/
+TestResults/
+
+# Node / Vite UI
+src/CoreSweep.UI/node_modules/
+src/CoreSweep.UI/dist/
+src/CoreSweep.App/wwwroot/
+*.tsbuildinfo
+*.log
+npm-debug.log*
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.tmp
