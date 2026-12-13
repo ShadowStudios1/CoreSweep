@@ -10,6 +10,9 @@ internal static class Program
     [STAThread]
     static int Main()
     {
+        // Keep the test separate from a running (possibly elevated) installation and its preferences.
+        var profile = Directory.CreateTempSubdirectory("CoreSweep-WebTest-");
+        Environment.SetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER", profile.FullName);
         var application = new Application();
         var window = new MainWindow
         {
@@ -29,7 +32,14 @@ internal static class Program
                 application.Shutdown(1);
             }
         };
-        return application.Run(window);
+        int exitCode = application.Run(window);
+        for (int attempt = 0; attempt < 20; attempt++)
+        {
+            try { profile.Delete(true); break; }
+            catch (IOException) { Thread.Sleep(150); }
+            catch (UnauthorizedAccessException) { Thread.Sleep(150); }
+        }
+        return exitCode;
     }
 
     private static async Task Exercise(MainWindow window)
@@ -43,7 +53,7 @@ internal static class Program
             {
                 if (timeout.IsCancellationRequested)
                 {
-                    if (view.CoreWebView2 != null) Console.WriteLine(await view.ExecuteScriptAsync("document.body.innerText.slice(0,500)"));
+                    if (view.CoreWebView2 != null && await view.ExecuteScriptAsync("!!document.querySelector('.apps-page')") != "true") Console.WriteLine(await view.ExecuteScriptAsync("document.body.innerText.slice(0,500)"));
                     throw new TimeoutException(condition);
                 }
                 await Task.Delay(100);
@@ -120,14 +130,74 @@ internal static class Program
             window.Width = 980;
             window.Height = 640;
             await Task.Delay(450);
-            foreach (var i in new[] { 3, 2, 1, 4, 5, 6 })
+            foreach (var i in new[] { 3, 2, 1, 4, 5, 6, 7 })
             {
                 await Click($"nav div:nth-child({i}) button");
                 await Task.Delay(320);
+                if (i == 4)
+                {
+                    await WaitFor("!!document.querySelector('.apps-page[aria-busy=false]')");
+                    await WaitFor("!document.querySelector('.apps-page [role=alert]')");
+                    var counts = await view.ExecuteScriptAsync("Array.from(document.querySelectorAll('.app-filters b'), b => Number(b.textContent))");
+                    Console.WriteLine("Desktop inventory totals (all, suggested, recent, unknown, other) " + counts);
+                }
                 var fits = await view.ExecuteScriptAsync("document.querySelector('main').firstElementChild.scrollWidth <= document.querySelector('main').clientWidth + 1");
                 if (fits != "true") throw new InvalidOperationException($"Page {i} overflows");
             }
-            Console.WriteLine("Scan, chart, search, explorer, goal, confirmation and navigation passed.");
+            // Test the destructive flow only with synthetic IPC replies. No uninstall reaches the host.
+            window.Width = 1330;
+            window.Height = 950;
+            await view.ExecuteScriptAsync("""
+                const native = window.chrome.webview.postMessage.bind(window.chrome.webview);
+                window.chrome.webview.postMessage = request => {
+                    if (['getStatus', 'getAuditLog'].includes(request.method)) native(request);
+                    else window.pendingSample = request;
+                }
+                """);
+            async Task Respond(string method, object data)
+            {
+                await WaitFor($"window.pendingSample?.method === '{method}'");
+                var id = JsonSerializer.Deserialize<string>(await view.ExecuteScriptAsync("window.pendingSample.id"));
+                await view.ExecuteScriptAsync("window.pendingSample = null");
+                view.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "response", ok = true, data, id }));
+            }
+            object Sample(string name, string publisher, int mb, int? days, bool shared = false) =>
+                new { id = name, name, publisher, version = "2.5", scope = "You", shared, running = false,
+                    uninstaller = $@"C:\Programs\{name}\uninstall.exe", bytes = mb * 1048576L,
+                    lastLaunch = days.HasValue ? DateTimeOffset.Now.AddDays(-days.Value).ToUnixTimeMilliseconds() : (long?)null };
+            var first = Sample("Studio Mix", "North Coast", 2136, 176);
+            var others = new[] {
+                Sample("Pixel Press", "Printworks", 821, 116), Sample("Lake Notes", "Field Office", 102, 4),
+                Sample("Field Reader", "Field Office", 68, null), Sample("Render Runtime", "North Coast", 94, 300, true),
+                Sample("Paper View", "Printworks", 54, 35), Sample("Lumen Capture", "Light Lab", 241, 1)
+            };
+            await Click("nav div:nth-child(4) button");
+            await Respond("getApps", new { apps = others.Prepend(first), review = (object?)null });
+            await WaitFor("document.querySelectorAll('.app-item').length === 7 && document.body.innerText.includes('2 suggested')");
+            await Capture("apps");
+            await Click(".app-filters button:nth-child(2)");
+            await WaitFor("document.querySelectorAll('.app-item').length === 2");
+            await Click(".app-uninstall");
+            await WaitFor("!!document.querySelector('dialog[open]')");
+            await Click("dialog button:first-child");
+            await WaitFor("!document.querySelector('dialog')");
+            await Click(".app-uninstall");
+            await Click("dialog .primary");
+            await Respond("startUninstall", new { app = first, folders = (object?)null });
+            await WaitFor("!!document.querySelector('.app-follow .primary:enabled')");
+            await Click(".app-follow .primary");
+            var folder = new { id = "fixture", path = @"C:\Test\Studio Mix", bytes = 42, files = 1, source = "Exact product name" };
+            await Respond("scanLeftovers", new { apps = others, review = new { app = first, folders = new[] { folder } } });
+            await WaitFor("!!document.querySelector('.app-follow .primary:disabled')");
+            await Click(".app-folder input");
+            await Click(".app-follow .primary");
+            await WaitFor("document.querySelector('dialog')?.innerText.includes('Studio Mix')");
+            await Click("dialog .primary");
+            await WaitFor("window.pendingSample?.payload.ids.join() === 'fixture'");
+            await Respond("recycleLeftovers", new { succeededItemCount = 1, outcomes = Array.Empty<object>() });
+            await Respond("scanLeftovers", new { apps = others, review = new { app = first, folders = Array.Empty<object>() } });
+            await WaitFor("document.body.innerText.includes('Moved 1 of 1') && document.body.innerText.includes('No eligible')");
+            Console.WriteLine("Scan, charts, explorer, navigation and simulated app removal and recycling passed.");
         }
         finally
         {

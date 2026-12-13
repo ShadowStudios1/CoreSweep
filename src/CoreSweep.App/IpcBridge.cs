@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json;
 using System.Windows.Threading;
 using CoreSweep.Core.Analysis;
+using CoreSweep.Core.Apps;
 using CoreSweep.Core.Cleaning;
 using CoreSweep.Core.Models;
 using CoreSweep.Core.Safety;
@@ -28,6 +29,7 @@ public sealed class IpcBridge
     private readonly ExclusionService _exclusionService = new();
     private readonly IntelligentAnalyzer _analyzer = new();
     private readonly CleanupEngine _cleanupEngine = new();
+    private readonly AppManager _apps;
     private readonly AuditLogService _auditLog = new();
     private readonly SemaphoreSlim _mutation = new(1, 1);
     private SystemProbe? _lastProbe;
@@ -35,6 +37,7 @@ public sealed class IpcBridge
 
     public IpcBridge(CoreWebView2 webView, Dispatcher dispatcher)
     {
+        _apps = new AppManager(_cleanupEngine);
         _webView = webView;
         _dispatcher = dispatcher;
     }
@@ -58,13 +61,20 @@ public sealed class IpcBridge
             JsonElement payload = root.TryGetProperty("payload", out var pEl) ? pEl : default;
 
             bool exclusive = method is "scanDrive" or "analyze" or "executeClean" or "deleteCustomPath"
-                or "addExclusion" or "removeExclusion" or "updateShields";
+                or "addExclusion" or "removeExclusion" or "updateShields"
+                or "getApps" or "startUninstall" or "scanLeftovers" or "recycleLeftovers" or "dismissReview";
             if (exclusive) await _mutation.WaitAsync().ConfigureAwait(false);
             try
             {
                 object? result = method switch
                 {
                     "getStatus" => GetStatus(),
+                    "getApps" => _apps.Inventory(),
+                    "startUninstall" => _apps.Start(payload.GetProperty("id").GetString() ?? ""),
+                    "scanLeftovers" => _apps.Check(_exclusionService.GetConfig()),
+                    "recycleLeftovers" => _apps.Recycle(payload.GetProperty("ids").Deserialize<string[]>() ?? [],
+                        _exclusionService.GetConfig()),
+                    "dismissReview" => _apps.Dismiss(),
                     "scanDrive" => ScanDrive(payload),
                     "chooseFolder" => _dispatcher.Invoke(() =>
                     {

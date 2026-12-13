@@ -236,4 +236,28 @@ export interface AppStatus {
   osVersion: string;
 }
 
-export type AppView = 'drives' | 'explorer' | 'cleaner' | 'exclusions' | 'remediation' | 'audit';
+export type AppView = 'drives' | 'explorer' | 'cleaner' | 'apps' | 'exclusions' | 'remediation' | 'audit';
+
+export interface InstalledApp {
+  id: string;
+  name: string;
+  publisher: string;
+  version: string;
+  bytes: number;
+  scope: string;
+  shared: boolean;
+  uninstaller: string | null;
+  lastLaunch: number | null;
+  running: boolean;
+}
+
+export interface AppFolder {
+  id: string;
+  path: string;
+  bytes: number;
+  files: number;
+  source: string;
+}
+
+export type AppReview = { app: InstalledApp; folders: AppFolder[] | null };
+export type AppInventory = { apps: InstalledApp[]; review: AppReview | null };

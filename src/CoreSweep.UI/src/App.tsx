@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
+import { Apps } from './components/Apps';
 import { AuditHistory } from './components/AuditHistory';
 import { CleanModal } from './components/CleanModal';
 import { DriveOverview } from './components/DriveOverview';
@@ -374,6 +375,16 @@ export function App() {
               onStartClean={handleStartClean}
               onOpenGuides={() => setView('remediation')}
             />
+          )}
+
+          {!hostError && view === 'apps' && (
+            <Apps onChanged={() => {
+              setLastScan(null);
+              setReport(null);
+              setSelectedIds(new Set());
+              setExtraGuides([]);
+              void loadInitial();
+            }} />
           )}
 
           {!hostError && view === 'exclusions' && (

@@ -1,4 +1,4 @@
-import { Broom, ClockCounterClockwise, FolderOpen, HardDrives, ShieldCheck, Wrench } from '@phosphor-icons/react';
+import { AppWindow, Broom, ClockCounterClockwise, FolderOpen, HardDrives, ShieldCheck, Wrench } from '@phosphor-icons/react';
 import { motion } from 'motion/react';
 import type { AppView } from '../types/ipc';
 import { formatBytes } from '../utils/format';
@@ -19,6 +19,7 @@ export function Sidebar(p: SidebarProps) {
     ['drives', 'Overview', HardDrives],
     ['explorer', 'Explorer', FolderOpen],
     ['cleaner', 'Cleanup', Broom, p.reclaimableBytes ? formatBytes(p.reclaimableBytes, 1) : ''],
+    ['apps', 'Apps', AppWindow],
     ['exclusions', 'Protection', ShieldCheck, p.exclusionCount ? String(p.exclusionCount) : ''],
     ['remediation', 'Guided fixes', Wrench, p.manualGuideCount ? String(p.manualGuideCount) : ''],
     ['audit', 'History', ClockCounterClockwise],
@@ -30,7 +31,7 @@ export function Sidebar(p: SidebarProps) {
         const active = id === p.activeView;
         const disabled = !p.hasScan && (id === 'explorer' || id === 'cleaner');
         return <div key={id}>
-          {(i === 0 || i === 3) && <h2>{i === 0 ? 'Workspace' : 'Tools'}</h2>}
+          {(i === 0 || i === 4) && <h2>{i === 0 ? 'Workspace' : 'Tools'}</h2>}
           <button aria-current={active ? 'page' : undefined} disabled={disabled}
             title={disabled ? 'Scan a drive or folder first' : undefined} onClick={() => p.onNavigate(id)}>
             {active && <motion.span layoutId="active-view" className="rail-active" transition={{ type: 'spring', bounce: 0.1, duration: 0.32 }} />}

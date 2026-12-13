@@ -1,6 +1,8 @@
 import type {
   AnalysisProgressEvent,
   AnalysisReport,
+  AppInventory,
+  AppReview,
   AppStatus,
   AuditLogEntry,
   CleanExecutionResult,
@@ -71,6 +73,12 @@ class CoreSweepBridge {
       }
     });
   }
+
+  getApps() { return this.invoke<AppInventory>('getApps'); }
+  startUninstall(id: string) { return this.invoke<AppReview>('startUninstall', { id }); }
+  scanLeftovers() { return this.invoke<AppInventory>('scanLeftovers'); }
+  recycleLeftovers(ids: string[]) { return this.invoke<CleanExecutionResult>('recycleLeftovers', { ids }); }
+  dismissReview() { return this.invoke<boolean>('dismissReview'); }
 
   private invoke<T>(method: string, payload?: unknown): Promise<T> {
     this.ensureInit();

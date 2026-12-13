@@ -61,6 +61,7 @@ if ($Clean) {
     Remove-SafePath (Join-Path $Root "publish\win-x64")
     Remove-SafePath (Join-Path $Root "release\CoreSweep-Setup.exe")
     Remove-SafePath (Join-Path $Root "release\SHA256SUMS.txt")
+    Remove-SafePath (Join-Path $Root "release\CoreSweep-Portable-win-x64.zip")
     Write-Host "Clean complete." -ForegroundColor Green
     exit 0
 }
@@ -138,8 +139,18 @@ if ($Installer) {
     } else {
         Move-Item -LiteralPath $newExe -Destination $setupExe
     }
-    $hash = (Get-FileHash -LiteralPath $setupExe -Algorithm SHA256).Hash.ToLowerInvariant()
-    Set-Content -LiteralPath (Join-Path $releaseDir "SHA256SUMS.txt") -Value "$hash  CoreSweep-Setup.exe" -Encoding ASCII
+    # The verified embedded payload is also the portable distribution.
+    $portable = Join-Path $releaseDir "CoreSweep-Portable-win-x64.zip"
+    if (Test-Path -LiteralPath $portable) {
+        [System.IO.File]::Replace($payloadZip, $portable, (Join-Path $candidate "previous.zip"))
+    } else {
+        Move-Item -LiteralPath $payloadZip -Destination $portable
+    }
+    $sums = foreach ($file in @($setupExe, $portable)) {
+        $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+        "$hash  $([System.IO.Path]::GetFileName($file))"
+    }
+    Set-Content -LiteralPath (Join-Path $releaseDir "SHA256SUMS.txt") -Value $sums -Encoding ASCII
     foreach ($p in $IntermediatePaths) {
         Remove-SafePath $p
     }

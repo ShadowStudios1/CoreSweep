@@ -14,7 +14,7 @@
 
 ![CoreSweep overview showing file types, age bands, cleanup estimates and possible copies](docs/images/overview.png)
 
-CoreSweep 2.0 builds a local index of a drive or folder. Search, charts and cleanup suggestions share that index. Start with a project, explore an entire disk or work backward from a space target.
+CoreSweep 2.1 builds a local index of a drive or folder. Search, charts and cleanup suggestions share that index. Start with a project, explore an entire disk or work backward from a space target.
 
 ## Install or update
 
@@ -57,6 +57,17 @@ The screenshots show the desktop app scanning temporary sample files. The [smoke
 
 > [!IMPORTANT]
 > A scan never deletes anything. Cleanup starts with an empty selection. Review the paths, especially project outputs and application data. Eligible selections default to the Recycle Bin. Some operations require permanent deletion, which cannot be undone. The confirmation dialog shows the method before execution.
+
+### Review apps and remove leftovers
+
+Open **Apps** without scanning a drive. Filter by publisher or name, sort by reported size, or choose a review threshold from 30 days to a year. **Suggested** prioritizes larger desktop apps with older recorded launches. The bookmark keeps an app out of suggestions on this device.
+
+![Apps showing launch dates, estimated sizes and review filters with sample data](docs/images/apps.png)
+
+1. Check the publisher and last recorded launch. [Windows UserAssist](https://www.windowsforensics.app/en/artifacts/userassist) records only some launches for your account. **Unknown** means there is no matching record. CoreSweep skips unknown dates, running apps and likely shared components when making suggestions.
+2. Choose **Uninstall** to launch a supported registered uninstaller. **Settings** opens Windows Installed apps for other commands, including most non-MSI entries when CoreSweep is elevated. Store-only apps may be absent from the list. Check with other users before removing an app installed for everyone.
+3. Keep CoreSweep open. Finish the uninstaller, then choose **Check & scan leftovers**. If you cancelled, dismiss the review. CoreSweep checks the registration again and looks for exact product folder names in local, roaming, LocalLow, ProgramData and program installation folders.
+4. Inspect the paths for profiles, saves and other work. Only selected folders go to the Recycle Bin after a second confirmation. Exclusions still apply. CoreSweep leaves registry keys alone. The app’s own uninstaller controls what it removes.
 
 ### Privacy and limits
 

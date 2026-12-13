@@ -1,0 +1,244 @@
+import { useEffect, useRef, useState } from 'react';
+import { ArrowClockwise, ArrowSquareOut, BookmarkSimple, CheckCircle, Trash } from '@phosphor-icons/react';
+import { motion } from 'motion/react';
+import { bridge } from '../lib/bridge';
+import type { AppInventory, AppReview, InstalledApp } from '../types/ipc';
+import { formatBytes, formatNumber } from '../utils/format';
+import '../styles/apps.css';
+
+const filters = ['All apps', 'Suggested', 'Recent', 'Unknown', 'Other'] as const;
+type Filter = typeof filters[number];
+const day = 86400000;
+const pageSize = 24;
+const age = (a: InstalledApp) => a.lastLaunch ? Math.floor((Date.now() - a.lastLaunch) / day) : 0;
+function launchLabel(a: InstalledApp) {
+  if (a.running) return 'Running now';
+  if (!a.lastLaunch) return 'Unknown';
+  const days = age(a);
+  return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : String(days) + ' days ago';
+}
+const score = (a: InstalledApp) => Math.log2(2 + a.bytes / 1048576) * Math.min(age(a), 365);
+const estimate = (bytes: number) => bytes ? formatBytes(bytes, 1) : '—';
+
+function getKept(): string[] {
+  try {
+    const ids = JSON.parse(localStorage.getItem('keptApps') || '[]');
+    return Array.isArray(ids) ? ids : [];
+  } catch { return []; }
+}
+
+function Confirm({ app, review, selected, close, accept }: {
+  app: InstalledApp; review: AppReview | null; selected: string[];
+  close: () => void; accept: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { ref.current?.showModal(); }, []);
+  const folders = review?.folders?.filter(f => selected.includes(f.id));
+  return <dialog ref={ref} className="app-confirm panel appear" aria-labelledby="app-confirm-title" onCancel={close}>
+    <h2 id="app-confirm-title">{folders ? 'Move selected folders to the Recycle Bin?' :
+      app.uninstaller ? `Start the uninstaller for ${app.name}?` : 'Open Windows Installed apps?'}</h2>
+    {folders ? <>
+      <p>These folders can include saved work, settings and profiles. Check each path before continuing.</p>
+      {folders.map(f => <p key={f.id}><b>{f.path}</b> · {formatBytes(f.bytes, 1)}</p>)}
+    </> : <>
+      <p>{[app.name, app.version, app.publisher || 'Unknown publisher', app.scope].filter(Boolean).join(' · ')}</p>
+      {app.uninstaller ? <><p>Only continue if you trust this registered uninstaller. It may remove app data.</p>
+        <p><b>{app.uninstaller}</b></p></> :
+        <p>Find {app.name} in Windows and choose Uninstall. CoreSweep can then check for remaining folders.</p>}
+      {app.shared && <p className="caution">Other software may depend on this component.</p>}
+      <p>Keep CoreSweep open to review leftovers after removal.</p>
+    </>}
+    <div className="actions"><button className="action" autoFocus onClick={close}>Cancel</button>
+      <button className="action primary" onClick={accept}>{folders ? 'Move to Recycle Bin' :
+        app.uninstaller ? 'Launch uninstaller' : 'Open Settings'}</button></div>
+  </dialog>;
+}
+
+export function Apps({ onChanged }: { onChanged: () => void }) {
+  const [data, setData] = useState<AppInventory>({ apps: [], review: null });
+  const [busy, setBusy] = useState('Reading installed apps…');
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState('priority');
+  const [filter, setFilter] = useState<Filter>('All apps');
+  const [threshold, setThreshold] = useState(90);
+  const [limit, setLimit] = useState(pageSize);
+  const [kept, setKept] = useState(getKept);
+  const [confirm, setConfirm] = useState<InstalledApp | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const { review, apps } = data;
+
+  async function run(label: string, task: () => Promise<void>) {
+    setBusy(label);
+    setNotice('');
+    setError('');
+    try { await task(); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Unable to complete this action. Try refreshing.'); }
+    finally { setBusy(''); }
+  }
+
+  function refresh() {
+    void run('Reading installed apps…', async () => {
+      setData(await bridge.getApps());
+      setSelected([]);
+    });
+  }
+
+  useEffect(() => { refresh(); }, []);
+
+  function check() {
+    void run('Checking registration and matching folders…', async () => {
+      setSelected([]);
+      setData({ apps, review: review && { ...review, folders: null } });
+      setData(await bridge.scanLeftovers());
+      onChanged();
+    });
+  }
+
+  function accept() {
+    if (!confirm) return;
+    setConfirm(null);
+    if (!review) {
+      void run('Opening uninstaller…', async () => {
+        setData({ apps, review: await bridge.startUninstall(confirm.id) });
+        document.querySelector('.apps-page')?.scrollTo(0, 0);
+      });
+    } else {
+      void run('Verifying and recycling folders…', async () => {
+        setData({ apps, review: { ...review, folders: null } });
+        setSelected([]);
+        const result = await bridge.recycleLeftovers(selected);
+        onChanged();
+        setNotice(`Moved ${result.succeededItemCount} of ${selected.length} folders to the Recycle Bin. ${result.outcomes.find(o => o.status !== 'Deleted')?.message || ''}`);
+        setData(await bridge.scanLeftovers());
+      });
+    }
+  }
+
+  function toggleKeep(id: string) {
+    const next = kept.includes(id) ? kept.filter(k => k !== id) : [...kept, id];
+    setKept(next);
+    try { localStorage.setItem('keptApps', JSON.stringify(next)); }
+    catch { setError('Could not save your preference for the next session.'); }
+  }
+
+  function classify(a: InstalledApp): Filter {
+    if (a.running) return 'Recent';
+    if (!a.lastLaunch) return 'Unknown';
+    if (age(a) < threshold) return 'Recent';
+    if (a.shared || kept.includes(a.id)) return 'Other';
+    return 'Suggested';
+  }
+
+  const rows = apps.map(app => ({ app, group: classify(app) }));
+  const suggestions = rows.filter(r => r.group === 'Suggested');
+  const search = query.toLocaleLowerCase().trim();
+  const visible = rows.filter(({ app: a, group }) => (filter === 'All apps' || filter === group) &&
+    `${a.name} ${a.publisher}`.toLocaleLowerCase().includes(search));
+  visible.sort(({ app: a, group: ga }, { app: b, group: gb }) => {
+    if (sort === 'size') return b.bytes - a.bytes;
+    if (sort === 'oldest') return (a.lastLaunch || Infinity) - (b.lastLaunch || Infinity);
+    if (sort === 'priority') return Number(gb === 'Suggested') - Number(ga === 'Suggested') ||
+      (ga === 'Suggested' ? score(b) - score(a) : b.bytes - a.bytes);
+    return a.name.localeCompare(b.name);
+  });
+
+  return <section className="page apps-page appear" aria-busy={!!busy}>
+    <header className="row page-head">
+      <div><h1>Apps</h1><p>Review desktop apps, uninstall them and check for leftover files.</p></div>
+      <button className="action" disabled={!!busy} onClick={refresh}><ArrowClockwise />Refresh</button>
+    </header>
+    {busy && <p role="status" className="app-busy">{busy}</p>}
+    {error && <div role="alert">{error}</div>}
+    {notice && <div role="status" className="panel mint">{notice}</div>}
+
+    {review && <section className="panel app-follow appear">
+      <div className="row">
+        <h2>{review.folders ? 'Leftover review' : 'Finish uninstalling'} · {review.app.name}</h2>
+        <button className="text-link" disabled={!!busy} onClick={() => void run('Closing review…', async () => {
+          await bridge.dismissReview();
+          setData({ ...data, review: null });
+          setSelected([]);
+          setData(await bridge.getApps());
+        })}>{review.folders ? 'Done' : 'Dismiss'}</button>
+      </div>
+      {!review.folders ? <p>Complete removal in {review.app.uninstaller ? 'the uninstaller' : 'Windows Settings'}, then check here. If you cancelled, dismiss this review.</p> :
+        review.folders.length ? <p>Possible matches can contain personal data. Select only folders you recognize and no longer need.</p> :
+          <p>No eligible folders found. CoreSweep skips shared, protected and uncertain matches.</p>}
+      {review.folders?.map(f => <label className="app-folder" key={f.id}>
+        <input type="checkbox" checked={selected.includes(f.id)} disabled={!!busy}
+          onChange={e => setSelected(e.target.checked ? [...selected, f.id] : selected.filter(id => id !== f.id))} />
+        <div><b>{f.path}</b><p>{f.source} · {formatNumber(f.files)} files</p></div>
+        <b>{formatBytes(f.bytes, 1)}</b>
+      </label>)}
+      <div className="actions">
+        <button className={review.folders ? 'action' : 'action primary'} disabled={!!busy} onClick={check}>
+          {review.folders ? 'Scan again' : 'Check & scan leftovers'}</button>
+        {!!review.folders?.length && <button className="action primary" disabled={!selected.length || !!busy}
+          onClick={() => setConfirm(review.app)}><Trash />Review selected ({selected.length})</button>}
+      </div>
+    </section>}
+
+    <section className="panel app-stats">
+      <div className="row">
+        <div><h2><CheckCircle className="mint" size={19} />{suggestions.length} suggested for review</h2>
+          <p>{suggestions.some(r => r.app.bytes > 0) ? `${formatBytes(suggestions.reduce((n, r) => n + r.app.bytes, 0), 1)} reported · ` : ''}
+            Ranked by time since launch and reported size</p></div>
+        <select className="field" aria-label="Suggest after" value={threshold}
+          onChange={e => { setThreshold(Number(e.target.value)); setLimit(pageSize); }}>
+          {[30, 60, 90, 180, 365].map(n => <option value={n} key={n}>{n}+ days ago</option>)}
+        </select>
+      </div>
+      <div className="usage-track" aria-hidden="true">{filters.slice(1).map((k, i) =>
+        <motion.div key={k} className={`usage-${i}`} initial={{ width: 0 }}
+          animate={{ width: `${100 * rows.filter(r => r.group === k).length / (rows.length || 1)}%` }} />)}
+      </div>
+      <div className="app-filters">{filters.map((k, i) =>
+        <button key={k} aria-pressed={filter === k} onClick={() => { setFilter(k); setLimit(pageSize); }}>
+          {i > 0 && <i className={`usage-${i - 1}`} />}{k} <b>{i ? rows.filter(r => r.group === k).length : rows.length}</b>
+        </button>)}</div>
+      <p>Launch history covers this Windows account and can miss activity. Unknown dates never trigger suggestions.</p>
+      <details><summary>How suggestions work</summary><p>CoreSweep matches Explorer launch records to desktop executables.
+        Running apps count as recent. Older apps marked Keep and likely shared components appear under Other.
+        Sizes are estimates from installers. Check other users’ needs before uninstalling a shared app.
+        Store-only apps may only appear in Windows Settings.</p></details>
+    </section>
+
+    <div className="actions app-search">
+      <input className="field" type="search" placeholder="Search apps or publishers" aria-label="Search apps or publishers"
+        value={query} onChange={e => { setQuery(e.target.value); setLimit(pageSize); }} />
+      <select className="field" aria-label="Sort apps" value={sort} onChange={e => setSort(e.target.value)}>
+        <option value="priority">Suggested first</option><option value="size">Largest first</option>
+        <option value="oldest">Oldest launch</option><option value="name">Name A–Z</option>
+      </select>
+    </div>
+    <section className="panel app-list">
+      <div className="app-line eyebrow"><span>Application</span><span>Last recorded launch</span><span>Size</span></div>
+      {visible.slice(0, limit).map(({ app: a, group }) => <div key={a.id} className="app-line app-item">
+        <div className="app-identity">
+          <span className="app-letter" aria-hidden="true">{a.name[0].toUpperCase()}</span>
+          <div><b>{a.name}</b><p>{[a.publisher || 'Publisher unknown', a.version, a.scope].filter(Boolean).join(' · ')}</p></div>
+        </div>
+        <div className={group === 'Suggested' ? 'mint' : ''}>
+          {launchLabel(a)}
+          <p>{a.shared ? 'Possible dependency' : a.lastLaunch ? new Date(a.lastLaunch).toLocaleDateString() : 'No matching record'}</p>
+        </div>
+        <b>{estimate(a.bytes)}</b>
+        <div className="actions">
+          <button className="icon-btn" aria-pressed={kept.includes(a.id)} aria-label={`Keep ${a.name} out of suggestions`}
+            title="Keep out of suggestions" onClick={() => toggleKeep(a.id)}>
+            <BookmarkSimple weight={kept.includes(a.id) ? 'fill' : 'regular'} /></button>
+          <button className="action app-uninstall" disabled={!!busy || !!review || a.running}
+            title={a.running ? 'Close the app and refresh' : review ? 'Finish the current review first' : a.uninstaller || 'Open Windows Settings'}
+            onClick={() => setConfirm(a)}>{a.uninstaller ? 'Uninstall' : <>Settings <ArrowSquareOut /></>}</button>
+        </div>
+      </div>)}
+      {!busy && !visible.length && <p className="app-empty">{error && !apps.length ? 'Refresh to try again.' :
+        filter === 'Suggested' && !query ? 'No apps meet this threshold.' : 'No matching desktop apps.'}</p>}
+      {visible.length > limit && <button className="text-link" onClick={() => setLimit(limit + pageSize)}>
+        Show more · {visible.length - limit} remaining</button>}
+    </section>
+    {confirm && <Confirm app={confirm} review={review} selected={selected} close={() => setConfirm(null)} accept={accept} />}
+  </section>;
+}
