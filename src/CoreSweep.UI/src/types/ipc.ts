@@ -261,3 +261,12 @@ export interface AppFolder {
 
 export type AppReview = { app: InstalledApp; folders: AppFolder[] | null };
 export type AppInventory = { apps: InstalledApp[]; review: AppReview | null };
+
+export interface UpdateStatus {
+  phase: 'idle' | 'checking' | 'downloading' | 'waiting' | 'verifying' | 'opening' | 'opened' | 'current' | 'available' | 'error';
+  enabled: boolean;
+  checkedAt: number | null;
+  version: string | null;
+  percent: number;
+  message: string | null;
+}

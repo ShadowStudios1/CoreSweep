@@ -14,18 +14,26 @@
 
 ![CoreSweep overview showing file types, age bands, cleanup estimates and possible copies](docs/images/overview.png)
 
-CoreSweep 2.1 builds a local index of a drive or folder. Search, charts and cleanup suggestions share that index. Start with a project, explore an entire disk or work backward from a space target.
+CoreSweep 2.1.1 builds a local index of a drive or folder. Search, charts and cleanup suggestions share that index. Start with a project, explore an entire disk or work backward from a space target.
 
 ## Install or update
 
 **Windows 10 or 11, x64** · The self-contained build includes .NET. The interface uses the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
 - **Install** by running `CoreSweep-Setup.exe` from a trusted build. Setup requests administrator access for the machine-wide installation.
-- **Update or repair** by closing CoreSweep and running the new setup from outside the installation folder. Setup detects an existing installation, stages files and keeps backups during replacement. Exclusions and cleanup history stay in your profile. Updates are manual.
+- **Update or repair** by closing CoreSweep and running the new setup from outside the installation folder. Setup detects an existing installation, stages files and keeps backups during replacement. Exclusions and cleanup history stay in your profile. If you use 2.1.0 or earlier, run the new installer once to get automatic checks.
 - **Run portable** by keeping the entire `publish\win-x64` directory together and opening `CoreSweep.exe`.
 - **Choose your access level.** Standard access uses parallel folder reads. Right-click CoreSweep and choose **Run as administrator** for direct NTFS metadata scans of whole drives. Unsupported layouts fall back to folder reads.
 
 The [releases page](https://github.com/ShadowStudios1/CoreSweep/releases) lists published versions. You can also [build locally](#build-from-source). When a checksum is provided, compare it with `Get-FileHash .\CoreSweep-Setup.exe -Algorithm SHA256`.
+
+### Automatic updates
+
+Open **Updates** at the bottom of the sidebar to see the last check, turn automatic checks on or off, or choose **Check now**. CoreSweep checks the latest stable GitHub release 30 seconds after launch and every six hours while open. Closing the app stops the timer. No Windows service or scheduled task is installed.
+
+When a newer release is available, CoreSweep downloads Setup, checks its size, SHA-256 digest, product and version, then opens the installer after active scans and cleanup operations finish. Windows may ask for administrator approval. Close CoreSweep and choose **Update CoreSweep** in Setup to apply it. If you decline the prompt, you can retry from **Updates**.
+
+Setup updates an installed copy. To stay portable, turn off automatic checks and extract the new portable ZIP into a fresh folder.
 
 ## Take a tour
 
@@ -71,7 +79,7 @@ Open **Apps** without scanning a drive. Filter by publisher or name, sort by rep
 
 ### Privacy and limits
 
-The regular scan reads local metadata without starting Storage Sense, Windows Search, Disk Cleanup, DISM or VSS commands. CoreSweep needs no account, indexing service or remote API. The optional Windows audit checks additional local state. Exclusions and recent cleanup history live under `%APPDATA%\CoreSweep`. WebView2 stores its profile under `%LOCALAPPDATA%\CoreSweep`.
+The regular scan reads local metadata without starting Storage Sense, Windows Search, Disk Cleanup, DISM or VSS commands. Scanning works offline. Update checks contact GitHub and its release CDN. They send no scan results, app inventory or usage history. The optional Windows audit checks additional local state. Exclusions and recent cleanup history live under `%APPDATA%\CoreSweep`. WebView2 stores its profile under `%LOCALAPPDATA%\CoreSweep`.
 
 The index is a snapshot. Refresh it after external changes. Inaccessible folders, cloud placeholders, hard links, sparse files and filesystem overhead can make size estimates differ from free-space changes. The folder scanner generally uses file length for ordinary files. Recycling usually frees space only after the bin is emptied. See the [safety policy](SECURITY.md).
 

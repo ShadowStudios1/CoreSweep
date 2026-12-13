@@ -4,6 +4,7 @@ import type {
   AppInventory,
   AppReview,
   AppStatus,
+  UpdateStatus,
   AuditLogEntry,
   CleanExecutionResult,
   CleanProgressEvent,
@@ -37,6 +38,7 @@ class CoreSweepBridge {
   private scanListeners = new Set<(ev: ScanProgressEvent) => void>();
   private analyzeListeners = new Set<(ev: AnalysisProgressEvent) => void>();
   private cleanListeners = new Set<(ev: CleanProgressEvent) => void>();
+  private updateListeners = new Set<(state: UpdateStatus) => void>();
   private initialized = false;
 
   public get isHostConnected(): boolean {
@@ -60,7 +62,9 @@ class CoreSweepBridge {
             else call.reject(new Error(msg.error || 'Unknown host error'));
           }
         } else if (msg.type === 'event') {
-          if (msg.event === 'scanProgress') {
+          if (msg.event === 'updateStatus') {
+            this.updateListeners.forEach((fn) => fn(msg.data as UpdateStatus));
+          } else if (msg.event === 'scanProgress') {
             this.scanListeners.forEach((fn) => fn(msg.data as ScanProgressEvent));
           } else if (msg.event === 'analyzeProgress') {
             this.analyzeListeners.forEach((fn) => fn(msg.data as AnalysisProgressEvent));
@@ -72,6 +76,15 @@ class CoreSweepBridge {
         // Ignore malformed host frames
       }
     });
+  }
+
+  getUpdateStatus() { return this.invoke<UpdateStatus>('getUpdateStatus'); }
+  checkUpdates() { return this.invoke<UpdateStatus>('checkUpdates'); }
+  setAutomaticUpdates(enabled: boolean) { return this.invoke<UpdateStatus>('setAutomaticUpdates', { enabled }); }
+  onUpdateStatus(fn: (state: UpdateStatus) => void) {
+    this.ensureInit();
+    this.updateListeners.add(fn);
+    return () => { this.updateListeners.delete(fn); };
   }
 
   getApps() { return this.invoke<AppInventory>('getApps'); }

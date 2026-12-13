@@ -51,7 +51,7 @@ public partial class MainWindow : Window
             if (_updateMode)
             {
                 Title = "Update CoreSweep";
-                SubtitleText.Text = "Update or repair your installation. Keep exclusions and history.";
+                SubtitleText.Text = "Close CoreSweep, then select Update. Exclusions and history are kept.";
                 ActionBtn.Content = "Update CoreSweep";
                 InstallPathBox.IsReadOnly = true;
                 BrowseBtn.IsEnabled = false;

@@ -31,7 +31,21 @@ input[type=checkbox] { accent-color: var(--mint); width: 16px; height: 16px; }
 .rail small { font-size: 10px; font-weight: 600; margin-left: auto; color: var(--mint); }
 .rail footer { border-top: 1px solid var(--line); margin-top: auto; padding: 19px 10px 24px; color: #92a7c0; font-size: 11px; }
 .rail footer div { color: #d0dbe8; font-weight: 500; font-size: 12px; margin-bottom: 12px; }
-.rail footer > span:last-child { float: right; }
+.rail .update-trigger { font-size: 11px; padding: 6px 2px; margin: 0; gap: 6px; font-weight: 500; }
+.update-trigger > span:last-child { margin-left: auto; }
+.rail .update-trigger[data-phase=error] { color: #f7c386; }
+.rail .update-trigger:not([data-phase=idle],[data-phase=error]) { color: var(--mint); }
+.update-panel.panel { position: fixed; margin: auto; width: min(450px, 90vw); max-height: 90vh; color: var(--ink); }
+.update-panel::backdrop { background: #030811b8; backdrop-filter: blur(5px); }
+.update-panel h2 { font-size: 20px; font-weight: 650; letter-spacing: -.5px; }
+.update-panel p { font-size: 12px; line-height: 1.6; margin-top: 6px; color: var(--muted); }
+.update-panel section { border-radius: 10px; padding: 16px; margin: 20px 0; background: #1c2e37; }
+.update-panel strong { color: var(--mint); }
+.update-panel progress { display: block; width: 100%; accent-color: var(--mint); height: 8px; margin-top: 12px; }
+.update-panel label { display: flex; align-items: center; gap: 10px; cursor: pointer; font-weight: 600; }
+.update-panel .primary { margin: 20px 0 0 auto; }
+.rail footer { padding-block: 14px; }
+.rail footer div { margin-bottom: 5px; }
 .status-dot { display: inline-block; background: var(--mint); width: 7px; height: 7px; border-radius: 50%; box-shadow: 0 0 0 4px #60e2b914; margin-right: 8px; }
 .page { background: var(--canvas); height: 100%; overflow: auto; padding: 30px clamp(22px, 2.8vw, 44px); }
 .page > * { max-width: 1390px; margin-inline: auto; }

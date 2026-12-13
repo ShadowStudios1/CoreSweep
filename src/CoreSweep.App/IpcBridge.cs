@@ -7,6 +7,7 @@ using CoreSweep.Core.Cleaning;
 using CoreSweep.Core.Models;
 using CoreSweep.Core.Safety;
 using CoreSweep.Core.Scanning;
+using CoreSweep.Core.Updates;
 using Microsoft.Web.WebView2.Core;
 
 namespace CoreSweep.App;
@@ -15,7 +16,7 @@ namespace CoreSweep.App;
 /// Bidirectional JSON-RPC message bridge between the React WebView2 UI and CoreSweep.Core.
 /// Supports streaming scan/analysis/cleanup progress and explicit Windows audit requests.
 /// </summary>
-public sealed class IpcBridge
+public sealed class IpcBridge : IDisposable
 {
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
@@ -32,14 +33,26 @@ public sealed class IpcBridge
     private readonly AppManager _apps;
     private readonly AuditLogService _auditLog = new();
     private readonly SemaphoreSlim _mutation = new(1, 1);
+    private readonly UpdateService _updates;
     private SystemProbe? _lastProbe;
     private AnalysisReport? _lastReport;
 
-    public IpcBridge(CoreWebView2 webView, Dispatcher dispatcher)
+    public IpcBridge(CoreWebView2 webView, Dispatcher dispatcher, bool scheduleUpdates)
     {
         _apps = new AppManager(_cleanupEngine);
         _webView = webView;
         _dispatcher = dispatcher;
+        _updates = new UpdateService(_mutation);
+        _updates.Changed += status => SendEvent("updateStatus", status);
+        if (scheduleUpdates) _ = Task.Run(_updates.RunAsync);
+    }
+
+    public void Dispose() => _updates.Dispose();
+
+    private async Task<UpdateStatus> CheckUpdates()
+    {
+        await _updates.CheckAsync().ConfigureAwait(false);
+        return _updates.Status;
     }
 
     public void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -69,6 +82,9 @@ public sealed class IpcBridge
                 object? result = method switch
                 {
                     "getStatus" => GetStatus(),
+                    "getUpdateStatus" => _updates.Status,
+                    "checkUpdates" => await CheckUpdates().ConfigureAwait(false),
+                    "setAutomaticUpdates" => _updates.SetEnabled(payload.GetProperty("enabled").GetBoolean()),
                     "getApps" => _apps.Inventory(),
                     "startUninstall" => _apps.Start(payload.GetProperty("id").GetString() ?? ""),
                     "scanLeftovers" => _apps.Check(_exclusionService.GetConfig()),

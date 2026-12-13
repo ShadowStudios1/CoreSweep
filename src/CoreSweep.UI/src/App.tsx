@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
-import { Apps } from './components/Apps';
 import { AuditHistory } from './components/AuditHistory';
 import { CleanModal } from './components/CleanModal';
 import { DriveOverview } from './components/DriveOverview';
@@ -25,6 +24,8 @@ import type {
   ScanProgressEvent,
   StorageNodeDto,
 } from './types/ipc';
+
+const Apps = lazy(() => import('./components/Apps').then(module => ({ default: module.Apps })));
 
 const DEFAULT_EXCLUSIONS: ExclusionConfig = {
   protectActiveBrowsers: true,
@@ -378,13 +379,15 @@ export function App() {
           )}
 
           {!hostError && view === 'apps' && (
-            <Apps onChanged={() => {
-              setLastScan(null);
-              setReport(null);
-              setSelectedIds(new Set());
-              setExtraGuides([]);
-              void loadInitial();
-            }} />
+            <Suspense fallback={<section className="page" role="status">Loading Apps…</section>}>
+              <Apps onChanged={() => {
+                setLastScan(null);
+                setReport(null);
+                setSelectedIds(new Set());
+                setExtraGuides([]);
+                void loadInitial();
+              }} />
+            </Suspense>
           )}
 
           {!hostError && view === 'exclusions' && (

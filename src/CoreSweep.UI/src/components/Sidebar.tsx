@@ -1,6 +1,7 @@
 import { AppWindow, Broom, ClockCounterClockwise, FolderOpen, HardDrives, ShieldCheck, Wrench } from '@phosphor-icons/react';
 import { motion } from 'motion/react';
 import type { AppView } from '../types/ipc';
+import { UpdatePanel } from './UpdatePanel';
 import { formatBytes } from '../utils/format';
 
 interface SidebarProps {
@@ -42,7 +43,7 @@ export function Sidebar(p: SidebarProps) {
       })}
     </nav>
     <footer><div><span className="status-dot" /> {p.isElevated ? 'Administrator' : 'Standard access'}</div>
-      <span>Local only</span><span>v{p.version}</span>
+      <UpdatePanel version={p.version} />
     </footer>
   </aside>;
 }

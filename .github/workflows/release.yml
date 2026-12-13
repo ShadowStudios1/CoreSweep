@@ -1,0 +1,98 @@
+name: Release CoreSweep
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coresweep-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check out the first App Manager release
+        if: github.ref_name == 'v2.1.1'
+        uses: actions/checkout@v4
+        with:
+          ref: refs/tags/v2.1.0
+          path: previous
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build and verify tagged versions
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function New-ReleaseBundle([string]$source, [string]$tag) {
+            $version = ([xml](Get-Content "$source/Directory.Build.props" -Raw)).Project.PropertyGroup.Version
+            if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$' -or $tag -cne "v$version") { throw 'Tag mismatch' }
+            & "$source/scripts/build.ps1" -Installer
+            if ($LASTEXITCODE) { throw "Build failed for $tag" }
+            $out = New-Item -ItemType Directory "bundles/$tag" -Force
+            Copy-Item "$source/release/*" $out.FullName
+            Copy-Item "docs/releases/$tag.md" (Join-Path $out.FullName 'notes.md')
+          }
+          if ($env:GITHUB_REF_NAME -eq 'v2.1.1') {
+            if ((git -C previous rev-parse HEAD) -ne '0415ce2c67a3294b357b832ed25a3f66a8e3eb0b') { throw 'Wrong v2.1.0 source' }
+            New-ReleaseBundle './previous' 'v2.1.0'
+          }
+          New-ReleaseBundle '.' $env:GITHUB_REF_NAME
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundles
+          path: bundles/
+          if-no-files-found: error
+          retention-days: 2
+
+  publish:
+    needs: build
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: bundles
+          path: bundles
+      - name: Publish separate verified releases in order
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tags = @($env:GITHUB_REF_NAME)
+          if ($env:GITHUB_REF_NAME -eq 'v2.1.1') { $tags = @('v2.1.0', 'v2.1.1') }
+          foreach ($tag in $tags) {
+            $dir = "bundles/$tag"
+            $files = @("$dir/CoreSweep-Setup.exe", "$dir/CoreSweep-Portable-win-x64.zip", "$dir/SHA256SUMS.txt")
+            $sums = Get-Content $files[2]
+            foreach ($file in $files[0..1]) {
+              $sha = (Get-FileHash -LiteralPath $file).Hash.ToLowerInvariant()
+              if ($sums -cnotcontains "$sha  $(Split-Path -Leaf $file)") { throw "Checksum failed for $file" }
+            }
+            $existing = gh release view $tag --json isDraft,assets 2>$null
+            if ($LASTEXITCODE -eq 0) {
+              $release = $existing | ConvertFrom-Json
+              if ($release.isDraft -or ($files | Where-Object { (Split-Path -Leaf $_) -notin $release.assets.name })) {
+                throw "Review incomplete release $tag"
+              }
+              Write-Host "Preserving existing release $tag"
+              continue
+            }
+            $latest = if ($tag -eq 'v2.1.0') { '--latest=false' } else { '--latest' }
+            gh release create $tag --verify-tag --title "CoreSweep $tag" --notes-file "$dir/notes.md" $latest @files
+            if ($LASTEXITCODE) { throw "Could not publish $tag" }
+          }

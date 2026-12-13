@@ -14,7 +14,7 @@ internal static class Program
         var profile = Directory.CreateTempSubdirectory("CoreSweep-WebTest-");
         Environment.SetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER", profile.FullName);
         var application = new Application();
-        var window = new MainWindow
+        var window = new MainWindow(scheduleUpdates: false)
         {
             WindowStartupLocation = WindowStartupLocation.Manual, Left = -4000, Top = 0,
             ShowInTaskbar = false, ShowActivated = false, Width = 1330, Height = 950
@@ -74,6 +74,11 @@ internal static class Program
             """);
 
         await WaitFor("!!document.querySelector('form .field')");
+        await WaitFor("!!document.querySelector('.update-trigger:enabled')");
+        await Click(".update-trigger");
+        await WaitFor("!!document.querySelector('.update-panel[open] input[type=checkbox]') && document.body.innerText.includes('Check now')");
+        await Click(".update-panel .dismiss-update");
+        await WaitFor("!document.querySelector('.update-panel[open]')");
         var staging = Directory.CreateTempSubdirectory("CoreSweep-Sample-");
         try
         {
@@ -178,11 +183,12 @@ internal static class Program
             await Click(".app-filters button:nth-child(2)");
             await WaitFor("document.querySelectorAll('.app-item').length === 2");
             await Click(".app-uninstall");
-            await WaitFor("!!document.querySelector('dialog[open]')");
-            await Click("dialog button:first-child");
-            await WaitFor("!document.querySelector('dialog')");
+            await WaitFor("!!document.querySelector('.app-confirm[open]')");
+            await Click(".app-confirm button:first-child");
+            await WaitFor("!document.querySelector('.app-confirm')");
             await Click(".app-uninstall");
-            await Click("dialog .primary");
+            await WaitFor("!!document.querySelector('.app-confirm[open]')");
+            await Click(".app-confirm .primary");
             await Respond("startUninstall", new { app = first, folders = (object?)null });
             await WaitFor("!!document.querySelector('.app-follow .primary:enabled')");
             await Click(".app-follow .primary");
@@ -191,8 +197,8 @@ internal static class Program
             await WaitFor("!!document.querySelector('.app-follow .primary:disabled')");
             await Click(".app-folder input");
             await Click(".app-follow .primary");
-            await WaitFor("document.querySelector('dialog')?.innerText.includes('Studio Mix')");
-            await Click("dialog .primary");
+            await WaitFor("document.querySelector('.app-confirm[open]')?.innerText.includes('Studio Mix')");
+            await Click(".app-confirm .primary");
             await WaitFor("window.pendingSample?.payload.ids.join() === 'fixture'");
             await Respond("recycleLeftovers", new { succeededItemCount = 1, outcomes = Array.Empty<object>() });
             await Respond("scanLeftovers", new { apps = others, review = new { app = first, folders = Array.Empty<object>() } });

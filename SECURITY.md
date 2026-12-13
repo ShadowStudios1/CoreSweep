@@ -17,6 +17,12 @@ These checks cannot prevent every race with another program changing the filesys
 
 Exclusions and up to 100 cleanup records are stored in the current user's roaming application data. Audit records can include file names. WebView2 stores its profile in local application data. Review screenshots, paths and logs before sharing them.
 
+## Updates
+
+The native updater trusts the public ShadowStudios1/CoreSweep GitHub repository and GitHub’s HTTPS infrastructure. It accepts newer stable three-part version tags only. Setup must match the fixed repository asset URL, size, GitHub SHA-256 digest, expected product metadata and release version. Verification is repeated on cached files, and the file stays read-locked through launch. A digest from the release host cannot independently authenticate the publisher. Protect repository write access and release tags accordingly.
+
+Update checks are enabled by default while the app is running. The switch in the sidebar is stored per user under HKCU\Software\Shadow Studios\CoreSweep. One completed installer is cached for retries under CoreSweep Updates in LocalAppData or, for elevated sessions, Program Files. The updater opens interactive Setup. It does not force-close CoreSweep or bypass Windows elevation.
+
 ## Reporting an issue
 
 Use a private security advisory on the [CoreSweep repository](https://github.com/ShadowStudios1/CoreSweep/security) for safety bypasses or unintended deletion. Include the release version, Windows version, elevation state and a minimal reproduction using disposable files. Remove identifying paths and private content.
