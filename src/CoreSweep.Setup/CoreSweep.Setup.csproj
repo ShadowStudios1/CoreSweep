@@ -12,9 +12,7 @@
     <Product>CoreSweep Setup</Product>
     <Authors>Shadow Studios</Authors>
     <Company>Shadow Studios</Company>
-    <Version>1.0.0</Version>
     <Description>Modern Windows Installer &amp; Uninstaller for CoreSweep</Description>
-    <PayloadZipPath Condition="'$(PayloadZipPath)' == ''">..\..\artifacts\CoreSweep-payload.zip</PayloadZipPath>
   </PropertyGroup>
 
   <ItemGroup>

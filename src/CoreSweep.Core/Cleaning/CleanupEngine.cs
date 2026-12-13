@@ -21,12 +21,6 @@ public sealed class CleanupEngine
     private const uint FILE_ATTRIBUTE_REPARSE_POINT = 0x400;
     private const uint FILE_ATTRIBUTE_NORMAL = 0x80;
 
-    private const uint FO_DELETE = 0x0003;
-    private const ushort FOF_SILENT = 0x0004;
-    private const ushort FOF_NOCONFIRMATION = 0x0010;
-    private const ushort FOF_ALLOWUNDO = 0x0040;
-    private const ushort FOF_NOERRORUI = 0x0400;
-
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct WIN32_FIND_DATAW
     {
@@ -44,20 +38,6 @@ public sealed class CleanupEngine
         public string cAlternateFileName;
     }
 
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct SHFILEOPSTRUCTW
-    {
-        public IntPtr hwnd;
-        public uint wFunc;
-        public string pFrom;
-        public string? pTo;
-        public ushort fFlags;
-        [MarshalAs(UnmanagedType.Bool)]
-        public bool fAnyOperationsAborted;
-        public IntPtr hNameMappings;
-        public string? lpszProgressTitle;
-    }
-
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern IntPtr FindFirstFileExW(string lpFileName, int fInfoLevelId, out WIN32_FIND_DATAW lpFindFileData, int fSearchOp, IntPtr lpSearchFilter, uint dwAdditionalFlags);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -72,9 +52,6 @@ public sealed class CleanupEngine
     private static extern bool SetFileAttributesW(string lpFileName, uint dwFileAttributes);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern uint GetFileAttributesW(string lpFileName);
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    private static extern int SHFileOperationW(ref SHFILEOPSTRUCTW FileOp);
-
     private readonly AuditLogService _auditLog;
 
     public CleanupEngine(AuditLogService? auditLog = null)
@@ -93,8 +70,7 @@ public sealed class CleanupEngine
         var sw = Stopwatch.StartNew();
         probe ??= new SystemProbe();
         bool isElevated = CoreSweep.Core.Scanning.ScanService.IsProcessElevated();
-        if (probe.InstalledApps.Count == 0)
-            probe.ProbeAll(isElevated, runSlowSystemProbes: false);
+        probe.RefreshSafety();
 
         string driveRoot = selectedCandidates.FirstOrDefault()?.Path is { Length: >= 2 } p
             ? p[..2] + "\\"
@@ -127,6 +103,20 @@ public sealed class CleanupEngine
                 BytesReclaimedSoFar = totalDeletedBytes,
                 FilesRemovedSoFar = totalDeletedFiles
             });
+
+            if (cand.IsProtected || cand.IsExcluded || !cand.CanDeleteDirectly ||
+                cand.RequiresAdmin && !isElevated || !permanentDelete && !CanRecycle(cand))
+            {
+                blockedSafety++;
+                outcomes.Add(new CleanItemOutcome
+                {
+                    CandidateId = cand.Id, Title = cand.Title, Path = cand.Path, Status = "BlockedSafety",
+                    Message = !permanentDelete && !CanRecycle(cand)
+                        ? "This target does not support recycling. No changes made."
+                        : "This item is protected or needs administrator access."
+                });
+                continue;
+            }
 
             if (cand.CleanActionType == "DismComponentCleanup")
             {
@@ -182,6 +172,8 @@ public sealed class CleanupEngine
                 allowCoreSweepPantherCleanup: false,
                 rebootPending: probe.WindowsUpdateRebootPending);
 
+            if (validation.IsAllowed && Directory.Exists(cand.Path))
+                validation = SafetyGuard.CheckContents(cand.Path, exclusions);
             if (!validation.IsAllowed)
             {
                 blockedSafety++;
@@ -201,9 +193,9 @@ public sealed class CleanupEngine
             try
             {
                 bool skipRecentTemp = cand.Path.EndsWith(@"\Temp", StringComparison.OrdinalIgnoreCase);
-                if (!permanentDelete && !childrenOnly && cand.Path.Length < 245 && !skipRecentTemp)
+                if (!permanentDelete)
                 {
-                    var (recOk, recErr) = TryMoveToRecycleBin(cand.Path);
+                    var (recOk, recErr) = RecycleBin.Move(cand.Path);
                     if (recOk)
                     {
                         succeeded++;
@@ -304,7 +296,7 @@ public sealed class CleanupEngine
         {
             DriveRoot = driveRoot,
             PermanentDelete = permanentDelete,
-            NetReclaimedBytes = netReclaimed > 0 ? netReclaimed : totalDeletedBytes,
+            NetReclaimedBytes = netReclaimed,
             DeletedFiles = totalDeletedFiles,
             SucceededItems = succeeded,
             BlockedItems = blockedSafety,
@@ -455,19 +447,9 @@ public sealed class CleanupEngine
         }
     }
 
-    private static (bool Ok, string Error) TryMoveToRecycleBin(string path)
-    {
-        var shf = new SHFILEOPSTRUCTW
-        {
-            wFunc = FO_DELETE,
-            pFrom = path + '\0' + '\0',
-            fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI
-        };
-        int rc = SHFileOperationW(ref shf);
-        return rc == 0 && !shf.fAnyOperationsAborted
-            ? (true, "")
-            : (false, $"Shell error 0x{rc:X}");
-    }
+    public static bool CanRecycle(CleanupCandidate candidate) =>
+        candidate.CleanActionType == "DeletePath" && candidate.Path.Length < 245 &&
+        !candidate.Path.EndsWith(@"\Temp", StringComparison.OrdinalIgnoreCase);
 
     public readonly record struct DeleteStat(long DeletedBytes, long DeletedFiles, long FailedItems, int FirstErrorCode);
 
@@ -535,7 +517,13 @@ public sealed class CleanupEngine
         ref long failedItems,
         ref int firstErr)
     {
-        if (depth > 150) return;
+        uint attrs = GetFileAttributesW(ToLongPath(dirPath));
+        if (depth > 256 || attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+        {
+            failedItems++;
+            if (firstErr == 0) firstErr = 5;
+            return;
+        }
         string longSearch = ToLongPath(dirPath.TrimEnd('\\') + @"\*");
         IntPtr h = FindFirstFileExW(longSearch, FindExInfoBasic, out var fd, 0, IntPtr.Zero, FIND_FIRST_EX_LARGE_FETCH);
         if (h == INVALID_HANDLE)
@@ -546,7 +534,6 @@ public sealed class CleanupEngine
         }
 
         var subDirs = new List<string>();
-        var reparseDirs = new List<string>();
         var files = new List<(string Path, long Size)>();
 
         try
@@ -558,13 +545,14 @@ public sealed class CleanupEngine
                 string child = dirPath.TrimEnd('\\') + "\\" + name;
                 uint a = fd.dwFileAttributes;
 
-                if ((a & FILE_ATTRIBUTE_DIRECTORY) != 0)
+                if ((a & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
                 {
-                    if ((a & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
-                    {
-                        reparseDirs.Add(child);
-                    }
-                    else if (cutoffUtc == DateTime.MaxValue || FileTimeToUtc(fd.ftLastWriteTime) < cutoffUtc)
+                    failedItems++;
+                    if (firstErr == 0) firstErr = 5;
+                }
+                else if ((a & FILE_ATTRIBUTE_DIRECTORY) != 0)
+                {
+                    if (cutoffUtc == DateTime.MaxValue || FileTimeToUtc(fd.ftLastWriteTime) < cutoffUtc)
                     {
                         subDirs.Add(child);
                     }
@@ -597,20 +585,9 @@ public sealed class CleanupEngine
             }
         }
 
-        foreach (string rd in reparseDirs)
-        {
-            string lrd = ToLongPath(rd);
-            SetFileAttributesW(lrd, FILE_ATTRIBUTE_NORMAL);
-            if (!RemoveDirectoryW(lrd))
-            {
-                failedItems++;
-                if (firstErr == 0) firstErr = Marshal.GetLastWin32Error();
-            }
-        }
-
         foreach (string sd in subDirs)
         {
-            DeleteDirRecursive(sd, depth + 1, false, DateTime.MaxValue, ref deletedBytes, ref deletedFiles, ref failedItems, ref firstErr);
+            DeleteDirRecursive(sd, depth + 1, false, cutoffUtc, ref deletedBytes, ref deletedFiles, ref failedItems, ref firstErr);
         }
 
         if (!keepRoot)

@@ -46,6 +46,7 @@ public sealed class CleanupCandidate
     public bool DefaultSelected { get; init; }
     public bool RequiresAdmin { get; init; }
     public bool CanDeleteDirectly { get; init; } = true;
+    public bool CanRecycle => Cleaning.CleanupEngine.CanRecycle(this);
     public bool IsExcluded { get; set; }
     public bool IsProtected { get; set; }
     public string? ProtectionReason { get; set; }

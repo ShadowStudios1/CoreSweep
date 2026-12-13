@@ -8,6 +8,7 @@ import type {
   DriveScanSummary,
   ExclusionConfig,
   ScanProgressEvent,
+  SearchFilters,
   StorageNodeDto,
 } from '../types/ipc';
 
@@ -33,7 +34,6 @@ class CoreSweepBridge {
   private pending = new Map<string, PendingCall>();
   private scanListeners = new Set<(ev: ScanProgressEvent) => void>();
   private analyzeListeners = new Set<(ev: AnalysisProgressEvent) => void>();
-  private analysisUpdatedListeners = new Set<(rep: AnalysisReport) => void>();
   private cleanListeners = new Set<(ev: CleanProgressEvent) => void>();
   private initialized = false;
 
@@ -62,8 +62,6 @@ class CoreSweepBridge {
             this.scanListeners.forEach((fn) => fn(msg.data as ScanProgressEvent));
           } else if (msg.event === 'analyzeProgress') {
             this.analyzeListeners.forEach((fn) => fn(msg.data as AnalysisProgressEvent));
-          } else if (msg.event === 'analysisUpdated') {
-            this.analysisUpdatedListeners.forEach((fn) => fn(msg.data as AnalysisReport));
           } else if (msg.event === 'cleanProgress') {
             this.cleanListeners.forEach((fn) => fn(msg.data as CleanProgressEvent));
           }
@@ -101,12 +99,6 @@ class CoreSweepBridge {
     return () => this.analyzeListeners.delete(cb);
   }
 
-  public onAnalysisUpdated(cb: (rep: AnalysisReport) => void): () => void {
-    this.ensureInit();
-    this.analysisUpdatedListeners.add(cb);
-    return () => this.analysisUpdatedListeners.delete(cb);
-  }
-
   public onCleanProgress(cb: (ev: CleanProgressEvent) => void): () => void {
     this.ensureInit();
     this.cleanListeners.add(cb);
@@ -115,6 +107,18 @@ class CoreSweepBridge {
 
   public getStatus(): Promise<AppStatus> {
     return this.invoke<AppStatus>('getStatus');
+  }
+
+  public compareCopies(scanId: string, index: number): Promise<boolean> {
+    return this.invoke('compareCopies', { scanId, index });
+  }
+
+  public cancelCompare(): Promise<boolean> {
+    return this.invoke('cancelCompare');
+  }
+
+  public chooseFolder(): Promise<string> {
+    return this.invoke('chooseFolder');
   }
 
   public scanDrive(path: string, preferMft = true): Promise<DriveScanSummary> {
@@ -146,12 +150,12 @@ class CoreSweepBridge {
     return this.invoke<StorageNodeDto[]>('getTopFolders', { limit, mode, pathFilter, minDepth });
   }
 
-  public searchTree(query: string, limit = 120): Promise<StorageNodeDto[]> {
-    return this.invoke<StorageNodeDto[]>('searchTree', { query, limit });
+  public searchTree(query: string, limit = 120, filters: SearchFilters = {}): Promise<StorageNodeDto[]> {
+    return this.invoke<StorageNodeDto[]>('searchTree', { query, limit, ...filters });
   }
 
-  public analyze(): Promise<AnalysisReport> {
-    return this.invoke<AnalysisReport>('analyze');
+  public analyze(systemAudit = false): Promise<AnalysisReport> {
+    return this.invoke<AnalysisReport>('analyze', { systemAudit });
   }
 
   public getExclusions(): Promise<ExclusionConfig> {

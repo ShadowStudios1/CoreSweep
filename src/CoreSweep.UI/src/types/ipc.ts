@@ -62,7 +62,18 @@ export interface DriveScanSummary {
   rootNodeId: number;
   topChildren: StorageNodeDto[];
   largestFiles: StorageNodeDto[];
-  largestFolders: StorageNodeDto[];
+  fileTypes: SpaceBucket[];
+  ageBands: SpaceBucket[];
+  insights: { title: string; detail: string; bytes: number; items: StorageNodeDto[]; canCompare: boolean }[];
+}
+
+export interface SpaceBucket { label: string; bytes: number; files: number }
+
+export interface SearchFilters {
+  minBytes?: number;
+  olderDays?: number;
+  kind?: 'files' | 'folders' | 'all';
+  fileType?: string;
 }
 
 export interface RemediationAction {
@@ -95,6 +106,7 @@ export interface CleanupCandidate {
   defaultSelected: boolean;
   requiresAdmin: boolean;
   canDeleteDirectly: boolean;
+  canRecycle: boolean;
   isExcluded: boolean;
   isProtected: boolean;
   protectionReason?: string;

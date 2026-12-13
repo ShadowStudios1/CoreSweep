@@ -2,7 +2,6 @@ using System.Buffers;
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Text;
 using CoreSweep.Core.Models;
 using Microsoft.Win32.SafeHandles;
 
@@ -11,7 +10,7 @@ namespace CoreSweep.Core.Scanning;
 /// <summary>
 /// Direct raw NTFS Master File Table ($MFT) binary scanner.
 /// Reads the $MFT in large sequential chunks via Win32 volume handles,
-/// parsing 1M+ file records in ~1-3 seconds with minimal managed heap pressure.
+/// storing live records in fixed-size pages.
 /// </summary>
 public sealed class NtfsMftScanner
 {
@@ -118,7 +117,7 @@ public sealed class NtfsMftScanner
             int lengthSize = header & 0x0F;
             int offsetSize = (header >> 4) & 0x0F;
 
-            if (lengthSize == 0 || pos + lengthSize + offsetSize > data.Length)
+            if (lengthSize is 0 or > 8 || offsetSize > 8 || pos + lengthSize + offsetSize > data.Length)
                 break;
 
             long runLength = ReadSignedOrUnsignedLittleEndian(data.Slice(pos, lengthSize), signed: false);
@@ -170,7 +169,7 @@ public sealed class NtfsMftScanner
         ushort usaOffset = BinaryPrimitives.ReadUInt16LittleEndian(record.Slice(4, 2));
         ushort usaCount = BinaryPrimitives.ReadUInt16LittleEndian(record.Slice(6, 2));
 
-        if (usaCount < 2 || usaOffset < 42 || usaOffset + usaCount * 2 > record.Length)
+        if ((usaCount - 1) * (long)bytesPerSector != record.Length || usaCount < 2 || usaOffset < 42 || usaOffset + usaCount * 2 > record.Length)
             return false;
 
         ushort expectedSeq = BinaryPrimitives.ReadUInt16LittleEndian(record.Slice(usaOffset, 2));
@@ -232,6 +231,9 @@ public sealed class NtfsMftScanner
         int bytesPerSector = (int)volData.BytesPerSector;
         int bytesPerCluster = (int)volData.BytesPerCluster;
         int recordSize = (int)volData.BytesPerFileRecordSegment;
+        if (recordSize is < 512 or > 65536 || bytesPerSector is < 512 or > 65536 ||
+            bytesPerCluster <= 0 || volData.MftValidDataLength <= 0)
+            throw new IOException("Unsupported NTFS record layout.");
         long totalMftRecordsEst = Math.Max(1, volData.MftValidDataLength / recordSize);
 
         onProgress?.Invoke(new ScanProgressEvent
@@ -260,17 +262,18 @@ public sealed class NtfsMftScanner
             throw new IOException("Could not decode $MFT cluster runs.");
 
         long totalRunsBytes = mftRuns.Sum(r => r.ClusterCount * bytesPerCluster);
-        if (totalRunsBytes + recordSize * 16L < volData.MftValidDataLength)
+        if (totalRunsBytes < volData.MftValidDataLength)
             throw new IOException("$MFT uses extended $ATTRIBUTE_LIST extents; falling back to Win32 parallel scan.");
         long maxRecords = Math.Min(totalRunsBytes, volData.MftValidDataLength) / recordSize;
         if (maxRecords <= 0)
             maxRecords = totalMftRecordsEst;
 
-        int capacity = (int)Math.Min(int.MaxValue - 1, maxRecords + 1024);
-        var nodes = new List<CompactTreeNode>((int)Math.Min(capacity, 2_500_000));
+        int capacity = checked((int)maxRecords);
+        var nodes = new NodeStore();
         var mftRecordToNodeIndex = new int[capacity];
         Array.Fill(mftRecordToNodeIndex, -1);
 
+        var names = new NameCache();
         var extensionData = new List<ExtensionDataRecord>(4096);
 
         // Read in 8 MB chunks aligned to cluster, sector, and record boundaries
@@ -299,10 +302,10 @@ public sealed class NtfsMftScanner
                     int toRead = (int)Math.Min(chunkSize, Math.Min(runTotalBytes - runOffset, volData.MftValidDataLength - bytesProcessedMft));
                     // Align down to sector & record boundary
                     toRead = (toRead / alignUnit) * alignUnit;
-                    if (toRead <= 0) break;
+                    if (toRead <= 0) throw new IOException("Split MFT record.");
 
                     if (!ReadVolumeExact(handle, runStartByte + runOffset, readBuffer, toRead))
-                        break;
+                        throw new IOException("Incomplete MFT read.");
 
                     int recordsInChunk = toRead / recordSize;
                     for (int i = 0; i < recordsInChunk; i++)
@@ -342,11 +345,11 @@ public sealed class NtfsMftScanner
                             continue;
                         }
 
-                        if (TryParseBaseRecord(rec, mftIdx, flags, out var node, out bool isReparse))
+                        if (TryParseBaseRecord(names, rec, mftIdx, flags, out var node, out bool isReparse))
                         {
                             if (isReparse) skippedReparse++;
 
-                            int nodeIndex = nodes.Count;
+                            int nodeIndex = nodes.Length;
                             nodes.Add(node);
                             if (mftIdx < (ulong)mftRecordToNodeIndex.Length)
                             {
@@ -369,7 +372,7 @@ public sealed class NtfsMftScanner
                             DriveRoot = rootPath,
                             Engine = "NTFS MFT",
                             Phase = "Streaming $MFT Records",
-                            RecordsProcessed = nodes.Count,
+                            RecordsProcessed = nodes.Length,
                             TotalEstimatedRecords = totalMftRecordsEst,
                             ElapsedMs = sw.ElapsedMilliseconds,
                             PercentComplete = pct
@@ -407,30 +410,29 @@ public sealed class NtfsMftScanner
             DriveRoot = rootPath,
             Engine = "NTFS MFT",
             Phase = "Building Directory Tree",
-            RecordsProcessed = nodes.Count,
-            TotalEstimatedRecords = nodes.Count,
+            RecordsProcessed = nodes.Length,
+            TotalEstimatedRecords = nodes.Length,
             ElapsedMs = sw.ElapsedMilliseconds,
             PercentComplete = 95.0
         });
 
-        CompactTreeNode[] nodeArray = nodes.ToArray();
+        ct.ThrowIfCancellationRequested();
         int rootNodeIndex = mftRecordToNodeIndex.Length > 5 ? mftRecordToNodeIndex[5] : -1;
         if (rootNodeIndex < 0)
             throw new IOException("NTFS root directory (MFT record #5) not found.");
 
-        nodeArray[rootNodeIndex].Name = rootPath.TrimEnd('\\');
-        nodeArray[rootNodeIndex].ParentIndex = -1;
+        nodes[rootNodeIndex].Name = rootPath.TrimEnd('\\');
+        nodes[rootNodeIndex].ParentIndex = -1;
 
-        var tree = ScannedVolumeTree.BuildFromFlatNodes(
+        var tree = ScannedVolumeTree.Build(
             rootPath,
             "NTFS MFT",
             isElevated: true,
-            nodeArray,
-            mftRecordToNodeIndex,
+            nodes,
             rootNodeIndex,
             skippedReparse,
             accessDeniedCount: 0,
-            sw.ElapsedMilliseconds);
+            sw.ElapsedMilliseconds, ct, mftRecordToNodeIndex);
 
         onProgress?.Invoke(new ScanProgressEvent
         {
@@ -438,8 +440,8 @@ public sealed class NtfsMftScanner
             DriveRoot = rootPath,
             Engine = "NTFS MFT",
             Phase = "Complete",
-            RecordsProcessed = nodeArray.Length,
-            TotalEstimatedRecords = nodeArray.Length,
+            RecordsProcessed = nodes.Length,
+            TotalEstimatedRecords = nodes.Length,
             BytesDiscovered = tree.TotalAllocatedBytes,
             ElapsedMs = sw.ElapsedMilliseconds,
             PercentComplete = 100.0,
@@ -459,7 +461,7 @@ public sealed class NtfsMftScanner
         {
             byte[] slice = totalRead == 0 ? buffer : new byte[count - totalRead];
             if (!ReadFile(handle, slice, (uint)(count - totalRead), out uint read, IntPtr.Zero) || read == 0)
-                return totalRead > 0;
+                return false;
 
             if (totalRead > 0)
                 Buffer.BlockCopy(slice, 0, buffer, totalRead, (int)read);
@@ -535,6 +537,7 @@ public sealed class NtfsMftScanner
     }
 
     private static bool TryParseBaseRecord(
+        NameCache names,
         ReadOnlySpan<byte> rec,
         ulong mftIndex,
         ushort recordFlags,
@@ -602,7 +605,7 @@ public sealed class NtfsMftScanner
                         fnModTicks = BinaryPrimitives.ReadInt64LittleEndian(rec.Slice(vStart + 16, 8));
                         uint fnAttrs = BinaryPrimitives.ReadUInt32LittleEndian(rec.Slice(vStart + 56, 4));
                         stdAttrs |= fnAttrs;
-                        bestName = Encoding.Unicode.GetString(rec.Slice(vStart + 66, nameBytes));
+                        bestName = names.Get(MemoryMarshal.Cast<byte, char>(rec.Slice(vStart + 66, nameBytes)));
                     }
                 }
             }
@@ -678,9 +681,8 @@ public sealed class NtfsMftScanner
 
         node = new CompactTreeNode
         {
-            FileRefNumber = mftIndex,
-            ParentFileRefNumber = bestParentRef,
-            ParentIndex = -1,
+            // Overlaid until the record map is resolved by ScannedVolumeTree.Build.
+            ParentIndex = bestParentRef <= int.MaxValue ? (int)bestParentRef : -1,
             FirstChildIndex = -1,
             NextSiblingIndex = -1,
             Name = bestName,

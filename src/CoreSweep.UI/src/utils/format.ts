@@ -38,3 +38,11 @@ export function formatCategoryLabel(cat: string): string {
   };
   return map[cat] ?? cat;
 }
+
+export function scanLabel(path: string): string {
+  return path.split('\\').at(-1) || path;
+}
+
+export function relativePath(root: string, path: string): string {
+  return path.startsWith(root) ? scanLabel(root) + path.slice(root.length) : path;
+}

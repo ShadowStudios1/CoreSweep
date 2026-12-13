@@ -160,7 +160,7 @@ public static class SafetyGuard
         if (rawPath.Contains('*') || rawPath.Contains('?') || rawPath.StartsWith(@"\\.", StringComparison.Ordinal))
             return new(false, "Layer 1: Wildcards and raw device paths are blocked.");
 
-        if (!Path.IsPathRooted(rawPath))
+        if (!Path.IsPathFullyQualified(rawPath) || rawPath.AsSpan(2).Contains(':'))
             return new(false, "Layer 1: Relative paths are not permitted.");
 
         string norm;
@@ -179,19 +179,24 @@ public static class SafetyGuard
         if (IsPathOrSubpath(norm, AppBaseDir))
             return new(false, "Layer 1: CoreSweep cannot delete its own application directory.");
 
-        // Reparse point check (if exists on disk)
+        if (IsPathOrSubpath(AppBaseDir, norm) || IsPathOrSubpath(CoreSweepDataDir, norm))
+            return new(false, "This folder contains CoreSweep or its data.");
         try
         {
-            if (Directory.Exists(norm) || File.Exists(norm))
+            for (string? p = norm; p != null; p = Path.GetDirectoryName(p))
             {
-                var attrs = File.GetAttributes(norm);
-                if (childrenOnly && (attrs & FileAttributes.ReparsePoint) != 0)
-                    return new(false, "Layer 1: Cannot clear children through a junction or symlink.");
+                try
+                {
+                    if ((File.GetAttributes(p) & FileAttributes.ReparsePoint) != 0)
+                        return new(false, "Links, junctions and their descendants cannot be cleaned.");
+                }
+                catch (FileNotFoundException) { }
+                catch (DirectoryNotFoundException) { }
             }
         }
-        catch
+        catch (Exception e) when (e is UnauthorizedAccessException or IOException)
         {
-            // Continue to further layers even if attribute probe fails
+            return new(false, "Unable to verify the target path.");
         }
 
         // Layer 2: Immutable Windows OS Denylist
@@ -251,7 +256,7 @@ public static class SafetyGuard
             {
                 if (string.IsNullOrWhiteSpace(browserDir)) continue;
                 string bNorm = browserDir.TrimEnd('\\');
-                if (IsPathOrSubpath(norm, bNorm))
+                if (IsPathOrSubpath(norm, bNorm) || IsPathOrSubpath(bNorm, norm))
                     return new(false, $"Layer 3: Active browser profile/data is protected ({Path.GetFileName(bNorm)}).");
             }
         }
@@ -279,12 +284,42 @@ public static class SafetyGuard
             }
         }
 
+        if (exclusions?.Rules.Any(rule => rule.MatchType is "PathPrefix" or "ExactPath" &&
+            IsPathOrSubpath(rule.Pattern, norm)) == true)
+            return new(false, "Contains a protected path.");
+
         // Layer 4: User Exclusions
         if (exclusions != null && IsExcludedByUserRules(norm, exclusions))
         {
             return new(false, "Layer 4: Excluded by user exclusion rule.");
         }
 
+        return new(true, null);
+    }
+
+    // A single shell move can otherwise sweep up exclusions, links and keep
+    // markers below an apparently harmless parent. Fail closed on unreadable paths.
+    public static SafetyValidationResult CheckContents(string root, ExclusionConfig config)
+    {
+        var stack = new Stack<string>();
+        stack.Push(root);
+        try
+        {
+            while (stack.TryPop(out string? current))
+            {
+                foreach (var entry in new DirectoryInfo(current).EnumerateFileSystemInfos())
+                {
+                    if ((entry.Attributes & FileAttributes.ReparsePoint) != 0 ||
+                        InspectProtectionStatus(entry.FullName).IsProtected || IsExcludedByUserRules(entry.FullName, config))
+                        return new(false, $"Contains protected content ({entry.Name}).");
+                    if ((entry.Attributes & FileAttributes.Directory) != 0) stack.Push(entry.FullName);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new(false, "Cannot verify all contents of this folder.");
+        }
         return new(true, null);
     }
 
@@ -320,7 +355,7 @@ public static class SafetyGuard
         string c = candidate.TrimEnd('\\');
         string p = parent.TrimEnd('\\');
         return c.Equals(p, StringComparison.OrdinalIgnoreCase) ||
-               c.StartsWith(p + "\\", StringComparison.OrdinalIgnoreCase);
+               c.Length > p.Length && c[p.Length] == '\\' && c.StartsWith(p, StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool MatchesGlob(string path, string globPattern)

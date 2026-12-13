@@ -19,12 +19,16 @@ public partial class MainWindow : Window
     private readonly InstallerEngine _engine = new();
     private readonly bool _uninstallMode;
     private bool _finished;
+    private bool _busy;
+    private readonly bool _updateMode;
     private string _installedDir = string.Empty;
 
     public MainWindow(bool uninstallMode = false)
     {
         InitializeComponent();
         _uninstallMode = uninstallMode;
+        VersionText.Text = "v" + InstallerEngine.AppVersion;
+        Closing += (_, args) => args.Cancel = _busy;
         SourceInitialized += OnSourceInitialized;
 
         _installedDir = InstallerEngine.DetectExistingInstallDir()
@@ -43,6 +47,19 @@ public partial class MainWindow : Window
         else
         {
             InstallPathBox.Text = _installedDir;
+            _updateMode = File.Exists(Path.Combine(_installedDir, "CoreSweep.exe"));
+            if (_updateMode)
+            {
+                Title = "Update CoreSweep";
+                SubtitleText.Text = "Update or repair your installation. Keep exclusions and history.";
+                ActionBtn.Content = "Update CoreSweep";
+                InstallPathBox.IsReadOnly = true;
+                BrowseBtn.IsEnabled = false;
+                DesktopShortcutCheck.IsChecked = File.Exists(Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "CoreSweep.lnk"));
+                StartMenuShortcutCheck.IsChecked = File.Exists(Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu), "Programs", "CoreSweep.lnk"));
+            }
             if (!InstallerEngine.IsWebView2Available())
             {
                 RuntimeBanner.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(42, 31, 17));
@@ -103,6 +120,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        _busy = true;
         ActionBtn.IsEnabled = false;
         CancelBtn.IsEnabled = false;
         ConfigurePanel.Visibility = Visibility.Collapsed;
@@ -133,11 +151,11 @@ public partial class MainWindow : Window
                 ProgressPanel.Visibility = Visibility.Collapsed;
                 CompletePanel.Visibility = Visibility.Visible;
                 CompleteTitle.Text = "CoreSweep Uninstalled";
-                CompleteDetail.Text = "All application files, shortcuts, and registry entries have been removed cleanly.";
+                CompleteDetail.Text = "CoreSweep has been removed. The running uninstaller may remain until restart.";
             }
             else
             {
-                ProgressHeading.Text = "Installing CoreSweep...";
+                ProgressHeading.Text = _updateMode ? "Updating CoreSweep..." : "Installing CoreSweep...";
                 _installedDir = InstallPathBox.Text.Trim();
                 var opts = new InstallOptions(
                     _installedDir,
@@ -147,7 +165,7 @@ public partial class MainWindow : Window
 
                 ProgressPanel.Visibility = Visibility.Collapsed;
                 CompletePanel.Visibility = Visibility.Visible;
-                CompleteTitle.Text = "Installation Complete";
+                CompleteTitle.Text = _updateMode ? "Update complete" : "Installation complete";
                 CompleteDetail.Text = $"CoreSweep v{InstallerEngine.AppVersion} was installed to {_installedDir}.";
             }
 
@@ -165,5 +183,6 @@ public partial class MainWindow : Window
             CancelBtn.IsEnabled = true;
             ActionBtn.IsEnabled = true;
         }
+        finally { _busy = false; }
     }
 }

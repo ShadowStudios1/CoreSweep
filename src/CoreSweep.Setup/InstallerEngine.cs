@@ -15,7 +15,7 @@ public sealed record InstallOptions(
 
 public sealed class InstallerEngine
 {
-    public const string AppVersion = "1.0.0";
+    public static string AppVersion => typeof(InstallerEngine).Assembly.GetName().Version!.ToString(3);
     private const string UninstallRegPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\CoreSweep";
     private const string PayloadResourceName = "CoreSweep.Payload.zip";
 
@@ -37,14 +37,14 @@ public sealed class InstallerEngine
             foreach (string kp in keys)
             {
                 using var k = Registry.LocalMachine.OpenSubKey(kp);
-                if (!string.IsNullOrWhiteSpace(k?.GetValue("pv") as string)) return true;
+                if (Version.TryParse(k?.GetValue("pv") as string, out var version) && version.Major > 0) return true;
             }
             using var uk = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}");
-            return !string.IsNullOrWhiteSpace(uk?.GetValue("pv") as string);
+            return Version.TryParse(uk?.GetValue("pv") as string, out var userVersion) && userVersion.Major > 0;
         }
         catch
         {
-            return true;
+            return false;
         }
     }
 
@@ -60,7 +60,7 @@ public sealed class InstallerEngine
         catch { }
 
         string exeDir = AppContext.BaseDirectory.TrimEnd('\\');
-        if (File.Exists(Path.Combine(exeDir, "CoreSweep.exe")))
+        if (File.Exists(Path.Combine(exeDir, "CoreSweep.exe")) && File.Exists(Path.Combine(exeDir, PayloadUpdate.Uninstaller)))
             return exeDir;
 
         return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "CoreSweep");
@@ -70,56 +70,31 @@ public sealed class InstallerEngine
     {
         await Task.Run(() =>
         {
-            progress.Report((5, "Stopping any running CoreSweep instances..."));
-            StopRunningApp();
-
-            string installDir = Path.GetFullPath(opts.InstallDir.TrimEnd('\\'));
-            Directory.CreateDirectory(installDir);
-
-            using Stream? payloadStream = Assembly.GetExecutingAssembly().GetManifestResourceStream(PayloadResourceName);
-            if (payloadStream == null)
-            {
-                throw new InvalidOperationException(
-                    "No installation payload embedded. Build installer using ./scripts/build.ps1 -Installer.");
-            }
-
-            long totalBytes = ExtractPayloadArchive(payloadStream, installDir, progress, ct);
-
-            // Copy Setup itself as local uninstaller so Apps & Features uninstall works anytime
-            progress.Report((86, "Installing local uninstaller..."));
-            string? selfExe = Environment.ProcessPath;
-            string uninstallerPath = Path.Combine(installDir, "CoreSweep-Uninstall.exe");
-            if (!string.IsNullOrEmpty(selfExe) && File.Exists(selfExe) &&
-                !selfExe.Equals(uninstallerPath, StringComparison.OrdinalIgnoreCase))
-            {
-                File.Copy(selfExe, uninstallerPath, overwrite: true);
-            }
-
+            string installDir = PayloadUpdate.ValidateLocation(opts.InstallDir);
             string mainExe = Path.Combine(installDir, "CoreSweep.exe");
+            string uninstallerPath = Path.Combine(installDir, PayloadUpdate.Uninstaller);
+            string self = Environment.ProcessPath ?? throw new IOException("Cannot locate Setup.");
+            if (self.StartsWith(installDir + "\\", StringComparison.OrdinalIgnoreCase))
+                throw new IOException("Start Setup from outside the installation directory.");
 
-            if (opts.CreateStartMenuShortcut)
+            using Stream payload = Assembly.GetExecutingAssembly().GetManifestResourceStream(PayloadResourceName)
+                ?? throw new InvalidOperationException("Installation payload not found.");
+            progress.Report((5, "Checking the current installation..."));
+            StopRunningApp(installDir);
+            PayloadUpdate.Apply(payload, installDir, self, totalBytes =>
             {
-                progress.Report((91, "Creating Start Menu shortcut..."));
-                string startMenu = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu),
-                    "Programs",
-                    "CoreSweep.lnk");
-                CreateShortcut(startMenu, mainExe, installDir, "CoreSweep — NTFS Storage Analyzer & Cleaner");
-            }
+                progress.Report((91, "Updating shortcuts..."));
+                if (opts.CreateStartMenuShortcut)
+                    CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu),
+                        "Programs", "CoreSweep.lnk"), mainExe, installDir, "CoreSweep");
+                if (opts.CreateDesktopShortcut)
+                    CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),
+                        "CoreSweep.lnk"), mainExe, installDir, "CoreSweep");
 
-            if (opts.CreateDesktopShortcut)
-            {
-                progress.Report((95, "Creating Desktop shortcut..."));
-                string desktop = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),
-                    "CoreSweep.lnk");
-                CreateShortcut(desktop, mainExe, installDir, "CoreSweep — NTFS Storage Analyzer & Cleaner");
-            }
-
-            progress.Report((98, "Registering Windows Installed Apps entry..."));
-            RegisterUninstallEntry(installDir, mainExe, uninstallerPath, Math.Max(1024, (int)(totalBytes / 1024)));
-
-            progress.Report((100, "Installation complete!"));
+                progress.Report((98, "Registering CoreSweep..."));
+                RegisterUninstallEntry(installDir, mainExe, uninstallerPath, Math.Max(1024, (int)(totalBytes / 1024)));
+            }, progress, ct);
+            progress.Report((100, "Installation complete"));
         }, ct);
     }
 
@@ -149,7 +124,8 @@ public sealed class InstallerEngine
                 || entry.FullName.EndsWith('/')
                 || entry.FullName.EndsWith('\\');
 
-            string normalizedRel = entry.FullName.Replace('/', '\\').TrimStart('\\');
+            string normalizedRel = entry.FullName.Replace('/', '\\');
+            if (Path.IsPathRooted(normalizedRel) || normalizedRel.Contains(':')) continue;
             if (string.IsNullOrWhiteSpace(normalizedRel))
             {
                 done++;
@@ -163,6 +139,7 @@ public sealed class InstallerEngine
                 continue; // Reject Zip Slip path traversal
             }
 
+            PayloadUpdate.CheckParents(destPath);
             if (isDirEntry)
             {
                 Directory.CreateDirectory(destPath.TrimEnd('\\'));
@@ -195,7 +172,12 @@ public sealed class InstallerEngine
         await Task.Run(() =>
         {
             progress.Report((10, "Closing running CoreSweep processes..."));
-            StopRunningApp();
+            string fullDir = PayloadUpdate.ValidateLocation(installDir, requireInstalled: true);
+            using Stream payload = Assembly.GetExecutingAssembly().GetManifestResourceStream(PayloadResourceName)
+                ?? throw new InvalidOperationException("Missing installed file list.");
+            using var archive = new ZipArchive(payload);
+            var installed = PayloadUpdate.OwnedPaths(archive, fullDir).ToList();
+            StopRunningApp(fullDir);
 
             progress.Report((30, "Removing Windows shortcuts..."));
             TryDeleteFile(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu), "Programs", "CoreSweep.lnk"));
@@ -206,24 +188,17 @@ public sealed class InstallerEngine
             progress.Report((55, "Removing Apps & Features registration..."));
             try { Registry.LocalMachine.DeleteSubKeyTree(UninstallRegPath, throwOnMissingSubKey: false); } catch { }
 
-            string fullDir = Path.GetFullPath(installDir.TrimEnd('\\'));
-            string? selfExe = Environment.ProcessPath;
-
             progress.Report((75, "Removing installed program files..."));
-            if (Directory.Exists(fullDir))
+            foreach (string file in installed) TryDeleteFile(file);
+            string uninstaller = Path.Combine(fullDir, PayloadUpdate.Uninstaller);
+            if (string.Equals(Environment.ProcessPath, uninstaller, StringComparison.OrdinalIgnoreCase))
+                MoveFileExW(uninstaller, null, 4); // Delete only the running executable at reboot.
+            else TryDeleteFile(uninstaller);
+            var dirs = installed.Select(f => Path.GetDirectoryName(f)!).Distinct().OrderByDescending(d => d.Length);
+            foreach (var dir in dirs)
             {
-                foreach (string f in Directory.EnumerateFiles(fullDir, "*", SearchOption.AllDirectories))
-                {
-                    if (!string.IsNullOrEmpty(selfExe) && f.Equals(selfExe, StringComparison.OrdinalIgnoreCase))
-                        continue;
-                    TryDeleteFile(f);
-                }
-
-                // Delete empty subdirectories
-                foreach (string d in Directory.EnumerateDirectories(fullDir, "*", SearchOption.AllDirectories).OrderByDescending(x => x.Length))
-                {
-                    try { if (!Directory.EnumerateFileSystemEntries(d).Any()) Directory.Delete(d); } catch { }
-                }
+                try { if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir); }
+                catch (IOException) { }
             }
 
             if (removeUserData)
@@ -231,21 +206,6 @@ public sealed class InstallerEngine
                 progress.Report((90, "Clearing saved exclusions, audit logs & WebView2 cache..."));
                 TryDeleteDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "CoreSweep"));
                 TryDeleteDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CoreSweep"));
-            }
-
-            // Schedule cleanup of the running uninstaller binary after this process exits
-            if (!string.IsNullOrEmpty(selfExe) &&
-                selfExe.StartsWith(fullDir + "\\", StringComparison.OrdinalIgnoreCase))
-            {
-                try
-                {
-                    Process.Start(new ProcessStartInfo("cmd.exe", $"/c timeout /t 2 /nobreak >nul & rmdir /s /q \"{fullDir}\"")
-                    {
-                        CreateNoWindow = true,
-                        UseShellExecute = false
-                    });
-                }
-                catch { }
             }
 
             progress.Report((100, "CoreSweep has been uninstalled."));
@@ -268,21 +228,23 @@ public sealed class InstallerEngine
         key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
     }
 
-    private static void StopRunningApp()
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool MoveFileExW(string source, string? destination, int flags);
+
+    private static void StopRunningApp(string installDir)
     {
         foreach (var p in Process.GetProcessesByName("CoreSweep"))
         {
-            try
+            using (p)
             {
-                if (!p.HasExited)
+                try
                 {
-                    p.CloseMainWindow();
-                    if (!p.WaitForExit(1500))
-                        p.Kill(entireProcessTree: true);
+                    if (p.HasExited || !string.Equals(p.MainModule?.FileName, Path.Combine(installDir, "CoreSweep.exe"),
+                        StringComparison.OrdinalIgnoreCase)) continue;
+                    throw new IOException("Close CoreSweep before continuing, then retry.");
                 }
+                catch (InvalidOperationException) { }
             }
-            catch { }
-            finally { p.Dispose(); }
         }
     }
 

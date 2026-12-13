@@ -6,7 +6,7 @@ Thank you for helping make CoreSweep faster, safer, and smarter for the Windows 
 
 - Windows 10 / 11 (x64)
 - [.NET 10 SDK](https://dotnet.microsoft.com/)
-- [Node.js 20+](https://nodejs.org/) (or Bun)
+- [Node.js 22](https://nodejs.org/) with npm
 - Microsoft Edge WebView2 Runtime (pre-installed on Windows 11)
 
 ## Development Workflow
@@ -14,15 +14,18 @@ Thank you for helping make CoreSweep faster, safer, and smarter for the Windows 
 ```powershell
 # 1. Install UI dependencies and build the frontend bundle
 cd src/CoreSweep.UI
-npm install
+npm ci
 npm run build
 
 # 2. Build & run unit tests from repository root
 cd ../..
-dotnet test
+dotnet test CoreSweep.slnx
 
-# 3. Build & launch the desktop app (prompts for Administrator UAC)
+# 3. Build and launch the desktop app with the caller's access level
 ./scripts/build.ps1 -Run
+
+# 4. Run the desktop smoke test and package the installer
+./scripts/build.ps1 -Installer -Smoke
 ```
 
 ## Safety Rules for Pull Requests

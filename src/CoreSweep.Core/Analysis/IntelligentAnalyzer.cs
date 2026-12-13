@@ -51,7 +51,7 @@ public sealed class IntelligentAnalyzer
         ExclusionConfig exclusions,
         bool isElevated,
         SystemProbe? existingProbe = null) =>
-        AnalyzeStreaming(tree, exclusions, isElevated, existingProbe, onProgress: null, runBlockingSlowProbes: existingProbe == null, dismAnalysisPending: false);
+        AnalyzeStreaming(tree, exclusions, isElevated, existingProbe, onProgress: null, runBlockingSlowProbes: false, dismAnalysisPending: false);
 
     public AnalysisReport AnalyzeStreaming(
         ScannedVolumeTree tree,
@@ -61,7 +61,7 @@ public sealed class IntelligentAnalyzer
         Action<AnalysisProgressEvent>? onProgress = null,
         bool runBlockingSlowProbes = false,
         bool dismAnalysisPending = false,
-        bool? runFastProbe = null)
+        bool? runFastProbe = null, bool includeSystemAudit = false)
     {
         var sw = Stopwatch.StartNew();
         string analysisId = Guid.NewGuid().ToString("N")[..8];
@@ -80,8 +80,10 @@ public sealed class IntelligentAnalyzer
 
         bool scanningSystemDrive = tree.RootPath.TrimEnd('\\').Equals(sysDrive, StringComparison.OrdinalIgnoreCase);
 
+        bool audit = scanningSystemDrive && (includeSystemAudit || runBlockingSlowProbes);
         var stageStates = new ConcurrentDictionary<string, AnalysisStageStatus>(StringComparer.Ordinal);
-        string[] stageOrder = ["registry", "msi", "windows", "dev", "servicing"];
+        string[] stageOrder = audit ? ["registry", "msi", "windows", "dev", "servicing"]
+            : scanningSystemDrive ? ["windows", "dev"] : ["dev"];
         void SetStage(string id, string label, string status, string detail, long stageMs = 0)
         {
             stageStates[id] = new AnalysisStageStatus
@@ -96,8 +98,8 @@ public sealed class IntelligentAnalyzer
 
         SetStage("registry", "OS Registry, Games & Browsers", "running", "Querying uninstall hives, Steam/Epic, and RAM browser state");
         SetStage("msi", "Native MSI Orphan Audit", scanningSystemDrive ? "pending" : "done", scanningSystemDrive ? "Queued for msi.dll P/Invoke" : "Skipped on non-OS volume");
-        SetStage("windows", "OS Caches, Drivers & IDE Leftovers", scanningSystemDrive ? "pending" : "done", scanningSystemDrive ? "Queued for RAM tree inspection" : "Skipped on non-OS volume");
-        SetStage("dev", "Multi-Core Dev Artifact Scan", "pending", "Queued for parallel MFT traversal");
+        SetStage("windows", "System and application caches", scanningSystemDrive ? "pending" : "done", scanningSystemDrive ? "Queued for RAM tree inspection" : "Skipped on non-OS volume");
+        SetStage("dev", "Projects and downloads", "pending", "Waiting to inspect project folders");
         SetStage("servicing", "Shadow Copies & Component Store", scanningSystemDrive ? "pending" : "done", scanningSystemDrive ? "Queued for VSS/DISM check" : "Skipped on non-OS volume");
 
         var stateLock = new object();
@@ -157,7 +159,7 @@ public sealed class IntelligentAnalyzer
                 candidates.Add(c);
             }
 
-            if (!c.IsExcluded && !c.IsProtected)
+            if (!c.IsExcluded && !c.IsProtected && c.CanDeleteDirectly)
             {
                 Interlocked.Add(ref foundBytesSoFar, c.Bytes);
             }
@@ -204,13 +206,14 @@ public sealed class IntelligentAnalyzer
             });
         }
 
-        EmitProgress("Starting Multi-Core Analysis", "Launching parallel OS and RAM tree probes");
+        EmitProgress("Checking cleanup options", audit ? "Checking Windows and installed applications" : "Reading the scan in memory");
 
         // Stage 1: Fast Parallel OS Probes (zero disk walks)
         long t0 = sw.ElapsedMilliseconds;
-        bool shouldRunFast = runFastProbe ?? (existingProbe == null);
+        bool shouldRunFast = audit && (runFastProbe ?? (existingProbe == null));
         if (shouldRunFast)
             probe.ProbeAllFast(tree);
+        else if (scanningSystemDrive) probe.RefreshRebootStatus();
 
         activeBrowserDirs = probe.Browsers
             .Where(b => b.IsInstalled && b.IsDefaultOrActive)
@@ -227,18 +230,23 @@ public sealed class IntelligentAnalyzer
         if (scanningSystemDrive)
         {
             SetStage("msi", "Native MSI Orphan Audit", "running", "Querying msi.dll package tables");
-            SetStage("windows", "OS Caches, Drivers & IDE Leftovers", "running", "Inspecting OS staging, GPU shaders & IDEs in RAM");
+            SetStage("windows", "System and application caches", "running", "Inspecting OS staging, GPU shaders & IDEs in RAM");
             SetStage("servicing", "Shadow Copies & Component Store", "running", dismAnalysisPending ? "Checking VSS (DISM streaming in background)" : "Evaluating VSS & WinSxS telemetry");
         }
-        SetStage("dev", "Multi-Core Dev Artifact Scan", "running", "Scanning project trees across all CPU cores");
-        EmitProgress("Running Parallel Analyzers", "Scanning MSI packages, caches, and project manifests concurrently");
+        SetStage("dev", "Projects and downloads", "running", "Scanning project trees across all CPU cores");
+        EmitProgress("Checking cleanup options", "Matching known caches and project manifests");
 
         // Stage 2-5 execute in parallel across all cores!
         Parallel.Invoke(
             // Worker A: Native msi.dll Orphan Audit
             () =>
             {
-                if (!scanningSystemDrive) return;
+                if (!audit) return;
+                if (!isElevated)
+                {
+                    SetStage("msi", "Installer audit", "done", "Requires administrator access");
+                    return;
+                }
                 long s0 = sw.ElapsedMilliseconds;
                 var unrefInstallers = SystemProbe.FindUnreferencedWindowsInstallerFiles(tree);
                 int groups = 0;
@@ -254,12 +262,12 @@ public sealed class IntelligentAnalyzer
                         Title = $"Orphaned {grp.Key} Installer Cache ({grp.Count()} files)",
                         Path = $@"{winRoot}\Installer",
                         Category = nameof(CleanupCategory.WindowsInstallerOrphans),
-                        Tier = nameof(CleanupTier.SafeRecommended),
+                        Tier = nameof(CleanupTier.ReviewOptional),
                         Bytes = grpBytes,
                         FileCount = grp.Count(),
                         LastModifiedUnixMs = new DateTimeOffset(grp.Max(x => x.LastModifiedUtc), TimeSpan.Zero).ToUnixTimeMilliseconds(),
                         IsDirectory = false,
-                        DefaultSelected = true,
+                        DefaultSelected = false,
                         RequiresAdmin = true,
                         CanDeleteDirectly = isElevated,
                         DetectionReason = $"Verified unreferenced by Windows Installer (msi.dll Products & Patches). Examples: {sample}",
@@ -325,10 +333,10 @@ public sealed class IntelligentAnalyzer
                 }
 
                 CheckWinPath("wu-download", "Windows Update Download Cache", $@"{winRoot}\SoftwareDistribution\Download",
-                    nameof(CleanupCategory.WindowsUpdateAndLogs), CleanupTier.SafeRecommended,
+                    nameof(CleanupCategory.WindowsUpdateAndLogs), CleanupTier.ReviewOptional,
                     "Downloaded update packages in SoftwareDistribution\\Download (no reboot pending).", "ClearChildren", isUpdateStaging: true);
                 CheckWinPath("winre-agent", "Windows Update Recovery Staging ($WinREAgent)", $@"{sysDrive}\$WinREAgent",
-                    nameof(CleanupCategory.WindowsUpdateAndLogs), CleanupTier.SafeRecommended,
+                    nameof(CleanupCategory.WindowsUpdateAndLogs), CleanupTier.ReviewOptional,
                     "Leftover Windows Update staging folder ($WinREAgent) with no pending update reboot.", "DeletePath", isUpdateStaging: true);
                 CheckWinPath("win-old", "Previous Windows Installation (Windows.old)", $@"{sysDrive}\Windows.old",
                     nameof(CleanupCategory.WindowsUpdateAndLogs), CleanupTier.ReviewOptional,
@@ -357,29 +365,32 @@ public sealed class IntelligentAnalyzer
                     CleanupTier.SafeRecommended, true, "Legacy NVIDIA driver downloader cache.", "DeletePath");
 
                 // NVIDIA Streamline per-game check straight from RAM tree
-                foreach (var gameSub in tree.GetLightweightChildren($@"{progData}\NVIDIA\Streamline"))
+                if (audit)
                 {
-                    if (!gameSub.IsDirectory || gameSub.AllocatedBytes < MinCandidateBytes) continue;
-                    if (probe.IsGameInstalled(gameSub.Name)) continue;
-
-                    AddCandidate(new CleanupCandidate
+                    foreach (var gameSub in tree.GetLightweightChildren($@"{progData}\NVIDIA\Streamline"))
                     {
-                        Id = $"nv-sl-{gameSub.Name.ToLowerInvariant()}",
-                        Title = $"NVIDIA Streamline Cache for Uninstalled Game ({gameSub.Name})",
-                        Path = gameSub.FullPath,
-                        Category = nameof(CleanupCategory.DriverAndGpuCaches),
-                        Tier = nameof(CleanupTier.SafeRecommended),
-                        Bytes = gameSub.AllocatedBytes,
-                        FileCount = gameSub.FileCount,
-                        LastModifiedUnixMs = gameSub.LastModifiedUtcTicks > 0 ? new DateTimeOffset(gameSub.LastModifiedUtcTicks, TimeSpan.Zero).ToUnixTimeMilliseconds() : 0,
-                        IsDirectory = true,
-                        DefaultSelected = true,
-                        RequiresAdmin = true,
-                        CanDeleteDirectly = isElevated,
-                        DetectionReason = $"'{gameSub.Name}' was not found in Steam, Epic, XboxGames, or installed programs.",
-                        EvidenceTags = ["Game Cross-Checked", "NVIDIA Streamline"],
-                        CleanActionType = "DeletePath"
-                    });
+                        if (!gameSub.IsDirectory || gameSub.AllocatedBytes < MinCandidateBytes) continue;
+                        if (probe.IsGameInstalled(gameSub.Name)) continue;
+
+                        AddCandidate(new CleanupCandidate
+                        {
+                            Id = $"nv-sl-{gameSub.Name.ToLowerInvariant()}",
+                            Title = $"NVIDIA Streamline Cache for Uninstalled Game ({gameSub.Name})",
+                            Path = gameSub.FullPath,
+                            Category = nameof(CleanupCategory.DriverAndGpuCaches),
+                            Tier = nameof(CleanupTier.ReviewOptional),
+                            Bytes = gameSub.AllocatedBytes,
+                            FileCount = gameSub.FileCount,
+                            LastModifiedUnixMs = gameSub.LastModifiedUtcTicks > 0 ? new DateTimeOffset(gameSub.LastModifiedUtcTicks, TimeSpan.Zero).ToUnixTimeMilliseconds() : 0,
+                            IsDirectory = true,
+                            DefaultSelected = false,
+                            RequiresAdmin = true,
+                            CanDeleteDirectly = isElevated,
+                            DetectionReason = $"'{gameSub.Name}' was not found in Steam, Epic, XboxGames, or installed programs.",
+                            EvidenceTags = ["Game Cross-Checked", "NVIDIA Streamline"],
+                            CleanActionType = "DeletePath"
+                        });
+                    }
                 }
 
                 // Uninstalled App Leftovers (resolved via RAM tree lookups)
@@ -393,16 +404,16 @@ public sealed class IntelligentAnalyzer
 
                     AddCandidate(new CleanupCandidate
                     {
-                        Id = $"uninst-{Math.Abs(fullPath.GetHashCode(StringComparison.OrdinalIgnoreCase)):x}",
+                        Id = $"uninst-{(uint)fullPath.GetHashCode(StringComparison.OrdinalIgnoreCase):x}",
                         Title = $"{sig.DisplayName} ({Path.GetFileName(fullPath)})",
                         Path = fullPath,
                         Category = nameof(CleanupCategory.UninstalledAppLeftovers),
-                        Tier = nameof(CleanupTier.SafeRecommended),
+                        Tier = nameof(CleanupTier.ReviewOptional),
                         Bytes = st.AllocatedBytes,
                         FileCount = st.FileCount,
                         LastModifiedUnixMs = st.LastModifiedUnixMs,
                         IsDirectory = true,
-                        DefaultSelected = true,
+                        DefaultSelected = false,
                         RequiresAdmin = needsAdmin,
                         CanDeleteDirectly = !needsAdmin || isElevated,
                         DetectionReason = sig.ExtraReason ?? "Verified not present in Windows Uninstall registry or Store packages.",
@@ -411,32 +422,35 @@ public sealed class IntelligentAnalyzer
                     });
                 }
 
-                foreach (var sig in KnownAppSignatures)
+                if (audit)
                 {
-                    bool installed = sig.IsGameCache
-                        ? sig.InstalledKeywords.Any(k => probe.IsAppInstalled(k) || probe.IsGameInstalled(k))
-                        : sig.InstalledKeywords.Any(probe.IsAppInstalled);
-                    if (installed) continue;
-
-                    foreach (string relPat in sig.RelativePaths)
+                    foreach (var sig in KnownAppSignatures)
                     {
-                        string resolved = ResolveSpecialToken(relPat, userRoot, local, roaming, progFiles, progFilesX86, publicDocs);
-                        if (resolved.Contains('*'))
+                        bool installed = sig.IsGameCache
+                            ? sig.InstalledKeywords.Any(k => probe.IsAppInstalled(k) || probe.IsGameInstalled(k))
+                            : sig.InstalledKeywords.Any(probe.IsAppInstalled);
+                        if (installed) continue;
+
+                        foreach (string relPat in sig.RelativePaths)
                         {
-                            string? parent = Path.GetDirectoryName(resolved);
-                            string prefix = Path.GetFileName(resolved).TrimEnd('*');
-                            if (!string.IsNullOrEmpty(parent))
+                            string resolved = ResolveSpecialToken(relPat, userRoot, local, roaming, progFiles, progFilesX86, publicDocs);
+                            if (resolved.Contains('*'))
                             {
-                                foreach (var kid in tree.GetLightweightChildren(parent))
+                                string? parent = Path.GetDirectoryName(resolved);
+                                string prefix = Path.GetFileName(resolved).TrimEnd('*');
+                                if (!string.IsNullOrEmpty(parent))
                                 {
-                                    if (kid.IsDirectory && kid.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                                        EmitUninstalledCandidate(sig, kid.FullPath);
+                                    foreach (var kid in tree.GetLightweightChildren(parent))
+                                    {
+                                        if (kid.IsDirectory && kid.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                                            EmitUninstalledCandidate(sig, kid.FullPath);
+                                    }
                                 }
                             }
-                        }
-                        else
-                        {
-                            EmitUninstalledCandidate(sig, resolved);
+                            else
+                            {
+                                EmitUninstalledCandidate(sig, resolved);
+                            }
                         }
                     }
                 }
@@ -455,12 +469,12 @@ public sealed class IntelligentAnalyzer
                                 Title = $"{b.BrowserName} Unused Profile & Cache",
                                 Path = b.LocalOrRoamingRoot,
                                 Category = nameof(CleanupCategory.UnusedBrowsers),
-                                Tier = b.IsInstalled ? nameof(CleanupTier.ReviewOptional) : nameof(CleanupTier.SafeRecommended),
+                                Tier = nameof(CleanupTier.ReviewOptional),
                                 Bytes = st.AllocatedBytes,
                                 FileCount = st.FileCount,
                                 LastModifiedUnixMs = st.LastModifiedUnixMs,
                                 IsDirectory = true,
-                                DefaultSelected = !b.IsInstalled,
+                                DefaultSelected = false,
                                 RequiresAdmin = false,
                                 CanDeleteDirectly = true,
                                 DetectionReason = b.IsInstalled
@@ -562,7 +576,7 @@ public sealed class IntelligentAnalyzer
                     CleanupCategory.InstallersAndArchives, CleanupTier.SafeRecommended, false,
                     "Cached Discord .nupkg update packages.", "DeletePath");
 
-                SetStage("windows", "OS Caches, Drivers & IDE Leftovers", "done", "Inspected Windows staging, GPU shaders & IDE caches", sw.ElapsedMilliseconds - s0);
+                SetStage("windows", "System and application caches", "done", "Inspected Windows staging, GPU shaders & IDE caches", sw.ElapsedMilliseconds - s0);
                 EmitProgress("Running Parallel Analyzers", "OS caches, drivers & IDE check complete");
             },
 
@@ -572,7 +586,7 @@ public sealed class IntelligentAnalyzer
                 long s0 = sw.ElapsedMilliseconds;
                 InspectProjectBuildArtifacts(tree, AddCandidate);
                 InspectDownloadsInstallers(tree, probe, userRoot, AddCandidate);
-                SetStage("dev", "Multi-Core Dev Artifact Scan", "done", $"Scanned {tree.NodeCount:N0} in-memory MFT nodes across {Environment.ProcessorCount} threads", sw.ElapsedMilliseconds - s0);
+                SetStage("dev", "Projects and downloads", "done", $"Scanned {tree.NodeCount:N0} entries in memory", sw.ElapsedMilliseconds - s0);
                 EmitProgress("Running Parallel Analyzers", "Dev artifacts & Downloads installer scan complete");
             },
 
@@ -582,19 +596,12 @@ public sealed class IntelligentAnalyzer
                 if (!scanningSystemDrive) return;
                 long s0 = sw.ElapsedMilliseconds;
 
-                if (isElevated && existingProbe == null)
+                if (audit && isElevated && runBlockingSlowProbes)
                 {
-                    if (runBlockingSlowProbes)
-                    {
-                        Parallel.Invoke(
-                            () => probe.DismInfo = SystemProbe.ProbeDism(),
-                            () => probe.VssInfo = SystemProbe.ProbeVss()
-                        );
-                    }
-                    else
-                    {
-                        probe.VssInfo = SystemProbe.ProbeVss();
-                    }
+                    Parallel.Invoke(
+                        () => probe.DismInfo = SystemProbe.ProbeDism(),
+                        () => probe.VssInfo = SystemProbe.ProbeVss()
+                    );
                 }
 
                 if (probe.DismInfo.Available &&
@@ -611,7 +618,7 @@ public sealed class IntelligentAnalyzer
                         Bytes = probe.DismInfo.ReclaimableBackupsBytes,
                         FileCount = probe.DismInfo.ReclaimablePackages,
                         IsDirectory = true,
-                        DefaultSelected = !probe.WindowsUpdateRebootPending,
+                        DefaultSelected = false,
                         RequiresAdmin = true,
                         CanDeleteDirectly = isElevated && !probe.WindowsUpdateRebootPending,
                         DetectionReason = $"DISM AnalyzeComponentStore reports {FormatBytes(probe.DismInfo.ReclaimableBackupsBytes)} in superseded WinSxS backups.",
@@ -654,7 +661,7 @@ public sealed class IntelligentAnalyzer
                         Steps =
                         [
                             "Close CoreSweep and relaunch it as Administrator (approve the Windows UAC prompt).",
-                            "Run a fresh scan to unlock sub-3-second $MFT scanning and full system cleanup."
+                            "Scan the NTFS drive again to use direct metadata reads."
                         ],
                         Actions = []
                     });
@@ -670,14 +677,35 @@ public sealed class IntelligentAnalyzer
             }
         );
 
+        // Keep estimates and selection disjoint. A child covered by a removable
+        // parent stays visible for context, but cannot be counted a second time.
+        var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var c in candidates.OrderBy(x => x.Path.Length))
+        {
+            if (!ids.Add(c.Id))
+            {
+                c.IsProtected = true;
+                c.ProtectionReason = "Ambiguous suggestion. Review in Explorer.";
+            }
+            if (c.IsProtected || c.IsExcluded || !c.CanDeleteDirectly) continue;
+            for (string? p = Path.GetDirectoryName(c.Path); p != null; p = Path.GetDirectoryName(p))
+            {
+                if (!roots.Contains(p)) continue;
+                c.IsProtected = true;
+                c.ProtectionReason = "Included in another suggestion for " + p;
+                break;
+            }
+            if (!c.IsProtected && c.IsDirectory) roots.Add(c.Path.TrimEnd('\\'));
+        }
         var sortedCandidates = candidates
             .OrderBy(c => c.Tier)
             .ThenByDescending(c => c.Bytes)
             .ToList();
 
-        long safeSum = sortedCandidates.Where(c => c.Tier == nameof(CleanupTier.SafeRecommended) && !c.IsExcluded && !c.IsProtected).Sum(c => c.Bytes);
-        long regenSum = sortedCandidates.Where(c => c.Tier == nameof(CleanupTier.RegenerableDevAndCache) && !c.IsExcluded && !c.IsProtected).Sum(c => c.Bytes);
-        long optSum = sortedCandidates.Where(c => c.Tier == nameof(CleanupTier.ReviewOptional) && !c.IsExcluded && !c.IsProtected).Sum(c => c.Bytes);
+        long safeSum = sortedCandidates.Where(c => c.Tier == nameof(CleanupTier.SafeRecommended) && !c.IsExcluded && !c.IsProtected && c.CanDeleteDirectly).Sum(c => c.Bytes);
+        long regenSum = sortedCandidates.Where(c => c.Tier == nameof(CleanupTier.RegenerableDevAndCache) && !c.IsExcluded && !c.IsProtected && c.CanDeleteDirectly).Sum(c => c.Bytes);
+        long optSum = sortedCandidates.Where(c => c.Tier == nameof(CleanupTier.ReviewOptional) && !c.IsExcluded && !c.IsProtected && c.CanDeleteDirectly).Sum(c => c.Bytes);
 
         long hiberBytes = 0;
         var hiberSt = tree.GetNodeStats($@"{sysDrive}\hiberfil.sys");
@@ -795,7 +823,7 @@ public sealed class IntelligentAnalyzer
             if (allocBytes < MinCandidateBytes) return;
             addCandidate(new CleanupCandidate
             {
-                Id = $"npm-broken-{Math.Abs(fullPath.GetHashCode(StringComparison.OrdinalIgnoreCase)):x}",
+                Id = $"npm-broken-{(uint)fullPath.GetHashCode(StringComparison.OrdinalIgnoreCase):x}",
                 Title = $"Broken Global npm Temp Package ({label})",
                 Path = fullPath,
                 Category = nameof(CleanupCategory.PackageAndIdeCaches),
@@ -839,7 +867,7 @@ public sealed class IntelligentAnalyzer
         };
 
         var matches = tree.FindDirectoriesByNames(targetNames, 2L * 1024 * 1024);
-        foreach (var (fullPath, allocBytes, fileCount, modMs, siblingsJoined) in matches)
+        foreach (var (fullPath, allocBytes, fileCount, modMs, siblings) in matches)
         {
             if (fullPath.Contains(@"\Windows\", StringComparison.OrdinalIgnoreCase) ||
                 fullPath.Contains(@"\Program Files", StringComparison.OrdinalIgnoreCase) ||
@@ -849,7 +877,6 @@ public sealed class IntelligentAnalyzer
                 continue;
 
             string dirName = Path.GetFileName(fullPath);
-            var siblings = siblingsJoined.Split('|', StringSplitOptions.RemoveEmptyEntries);
 
             bool verifiedProject = IsVerifiedBuildArtifact(dirName, fullPath, siblings, tree);
             if (!verifiedProject) continue;
@@ -857,7 +884,7 @@ public sealed class IntelligentAnalyzer
             string projectName = Path.GetFileName(Path.GetDirectoryName(fullPath) ?? fullPath);
             addCandidate(new CleanupCandidate
             {
-                Id = $"dev-{Math.Abs(fullPath.GetHashCode(StringComparison.OrdinalIgnoreCase)):x}",
+                Id = $"dev-{(uint)fullPath.GetHashCode(StringComparison.OrdinalIgnoreCase):x}",
                 Title = $"{projectName} \\ {dirName}",
                 Path = fullPath,
                 Category = nameof(CleanupCategory.DevBuildArtifacts),
@@ -867,7 +894,7 @@ public sealed class IntelligentAnalyzer
                 LastModifiedUnixMs = modMs,
                 IsDirectory = true,
                 DefaultSelected = false,
-                DetectionReason = $"Verified regenerable '{dirName}' build/dependency output beside project manifest (source code remains untouched).",
+                DetectionReason = $"A project manifest suggests '{dirName}' is build output. Check for local changes before rebuilding.",
                 EvidenceTags = ["Project Manifest Verified", dirName],
                 CleanActionType = "DeletePath"
             }, false, false);
@@ -951,21 +978,21 @@ public sealed class IntelligentAnalyzer
             if (!looksLikeSetup && matchedInstalled == null) continue;
 
             string reason = matchedInstalled != null
-                ? $"Downloaded installer for '{matchedInstalled}', which is already installed."
+                ? $"Downloaded installer for '{matchedInstalled}', which appears to be installed. Check the version before deleting."
                 : "Downloaded setup package / torrent file in Downloads.";
 
             addCandidate(new CleanupCandidate
             {
-                Id = $"dl-inst-{Math.Abs(f.FullPath.GetHashCode(StringComparison.OrdinalIgnoreCase)):x}",
+                Id = $"dl-inst-{(uint)f.FullPath.GetHashCode(StringComparison.OrdinalIgnoreCase):x}",
                 Title = $"Installer: {f.Name}",
                 Path = f.FullPath,
                 Category = nameof(CleanupCategory.InstallersAndArchives),
-                Tier = nameof(CleanupTier.SafeRecommended),
+                Tier = nameof(CleanupTier.ReviewOptional),
                 Bytes = f.AllocatedBytes,
                 FileCount = 1,
                 LastModifiedUnixMs = f.LastModifiedUnixMs,
                 IsDirectory = false,
-                DefaultSelected = true,
+                DefaultSelected = false,
                 DetectionReason = reason,
                 EvidenceTags = matchedInstalled != null ? ["Already Installed", f.Extension] : ["Downloads Installer", f.Extension],
                 CleanActionType = "DeletePath"

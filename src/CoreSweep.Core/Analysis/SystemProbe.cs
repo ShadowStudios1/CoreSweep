@@ -56,7 +56,7 @@ public sealed class SystemProbe
     public DismStoreInfo DismInfo { get; set; } = new(false, 0, 0, 0, 0, false);
     public VssShadowInfo VssInfo { get; set; } = new(false, 0, 0, 0, 0, []);
 
-    public void ProbeAll(bool isElevated, bool runSlowSystemProbes = true, ScannedVolumeTree? tree = null)
+    public void ProbeAll(bool isElevated, bool runSlowSystemProbes = false, ScannedVolumeTree? tree = null)
     {
         ProbeAllFast(tree);
 
@@ -312,20 +312,6 @@ public sealed class SystemProbe
                     }
                 }
             }
-            else if (Directory.Exists(idbDir))
-            {
-                try
-                {
-                    foreach (string d in Directory.EnumerateDirectories(idbDir))
-                    {
-                        long bytes = SumDirSafe(d);
-                        if (bytes >= 200L * 1024 * 1024)
-                            largeIndexed.Add((Path.GetFileName(d), bytes));
-                    }
-                }
-                catch { }
-            }
-
             return new BrowserProfileInfo(
                 name,
                 defDir,
@@ -599,7 +585,7 @@ public sealed class SystemProbe
     {
         try
         {
-            var psi = new ProcessStartInfo("dism.exe", "/Online /Cleanup-Image /AnalyzeComponentStore")
+            var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "dism.exe"), "/Online /Cleanup-Image /AnalyzeComponentStore")
             {
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
@@ -608,8 +594,15 @@ public sealed class SystemProbe
             };
             using var p = Process.Start(psi);
             if (p == null) return new(false, 0, 0, 0, 0, false);
-            string output = p.StandardOutput.ReadToEnd();
-            p.WaitForExit(90_000);
+            var stdout = p.StandardOutput.ReadToEndAsync();
+            var stderr = p.StandardError.ReadToEndAsync();
+            if (!p.WaitForExit(90_000))
+            {
+                p.Kill();
+                return new(false, 0, 0, 0, 0, false);
+            }
+            string output = stdout.GetAwaiter().GetResult();
+            stderr.GetAwaiter().GetResult();
             if (p.ExitCode != 0) return new(false, 0, 0, 0, 0, false);
 
             long ParseSizeLine(string prefix)
@@ -652,7 +645,7 @@ public sealed class SystemProbe
             Parallel.Invoke(
                 () =>
                 {
-                    using var p1 = Process.Start(new ProcessStartInfo("vssadmin.exe", "list shadowstorage")
+                    using var p1 = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "vssadmin.exe"), "list shadowstorage")
                     {
                         UseShellExecute = false,
                         RedirectStandardOutput = true,
@@ -660,13 +653,14 @@ public sealed class SystemProbe
                     });
                     if (p1 != null)
                     {
-                        out1 = p1.StandardOutput.ReadToEnd();
-                        p1.WaitForExit(10_000);
+                        var output = p1.StandardOutput.ReadToEndAsync();
+                        if (p1.WaitForExit(10_000)) out1 = output.GetAwaiter().GetResult();
+                        else p1.Kill();
                     }
                 },
                 () =>
                 {
-                    using var p2 = Process.Start(new ProcessStartInfo("vssadmin.exe", "list shadows")
+                    using var p2 = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "vssadmin.exe"), "list shadows")
                     {
                         UseShellExecute = false,
                         RedirectStandardOutput = true,
@@ -674,8 +668,9 @@ public sealed class SystemProbe
                     });
                     if (p2 != null)
                     {
-                        out2 = p2.StandardOutput.ReadToEnd();
-                        p2.WaitForExit(10_000);
+                        var output = p2.StandardOutput.ReadToEndAsync();
+                        if (p2.WaitForExit(10_000)) out2 = output.GetAwaiter().GetResult();
+                        else p2.Kill();
                     }
                 }
             );
@@ -714,18 +709,12 @@ public sealed class SystemProbe
 
     private static DateTime MaxTime(DateTime a, DateTime b) => a > b ? a : b;
 
-    private static long SumDirSafe(string dir)
+    public void RefreshRebootStatus() => WindowsUpdateRebootPending = CheckRebootPending();
+
+    public void RefreshSafety()
     {
-        long sum = 0;
-        try
-        {
-            foreach (string f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
-            {
-                try { sum += new FileInfo(f).Length; } catch { }
-            }
-        }
-        catch { }
-        return sum;
+        RefreshRebootStatus();
+        ProbeBrowsers(null);
     }
 
     [DllImport("msi.dll", CharSet = CharSet.Unicode)]

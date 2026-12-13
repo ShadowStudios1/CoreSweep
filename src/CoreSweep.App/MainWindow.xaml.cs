@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
@@ -62,6 +62,9 @@ public partial class MainWindow : Window
             settings.AreDevToolsEnabled = false;
 #endif
 
+            WebView.CoreWebView2.NavigationStarting += (_, args) =>
+                args.Cancel = args.Uri != "https://coresweep.local/index.html";
+            WebView.CoreWebView2.NewWindowRequested += (_, args) => args.Handled = true;
             _bridge = new IpcBridge(WebView.CoreWebView2, Dispatcher);
             WebView.CoreWebView2.WebMessageReceived += _bridge.OnWebMessageReceived;
 
@@ -71,13 +74,12 @@ public partial class MainWindow : Window
                 WebView.CoreWebView2.SetVirtualHostNameToFolderMapping(
                     "coresweep.local",
                     wwwroot,
-                    CoreWebView2HostResourceAccessKind.Allow);
+                    CoreWebView2HostResourceAccessKind.DenyCors);
                 WebView.CoreWebView2.Navigate("https://coresweep.local/index.html");
             }
             else
             {
-                // Fallback during UI dev server
-                WebView.CoreWebView2.Navigate("http://localhost:5173");
+                throw new FileNotFoundException("The local interface is missing. Run Setup to repair CoreSweep.");
             }
         }
         catch (Exception ex)

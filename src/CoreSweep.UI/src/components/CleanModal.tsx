@@ -11,6 +11,9 @@ interface CleanModalProps {
   itemCount: number;
   estimatedBytes: number;
   permanentDelete: boolean;
+  onChangePermanent: (permanent: boolean) => void;
+  canRecycle: boolean;
+  targets: string[];
   customLabel?: string;
   progress: CleanProgressEvent | null;
   result: CleanExecutionResult | null;
@@ -24,7 +27,7 @@ export function CleanModal({
   phase,
   itemCount,
   estimatedBytes,
-  permanentDelete,
+  permanentDelete, onChangePermanent, canRecycle, targets,
   customLabel,
   progress,
   result,
@@ -59,7 +62,7 @@ export function CleanModal({
             animate={{ opacity: 1, transform: 'scale(1) translateY(0px)' }}
             exit={{ opacity: 0, transform: 'scale(0.96) translateY(6px)' }}
             transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
-            className="w-full max-w-[560px] rounded-2xl bg-[#111620] border border-slate-200/[0.12] shadow-2xl overflow-hidden"
+            className="w-full max-w-[560px] max-h-[94vh] overflow-y-auto rounded-2xl bg-[#111620] border border-slate-200/[0.12] shadow-2xl"
           >
             {/* Header */}
             <div className="px-6 py-4 border-b border-slate-200/[0.07] flex items-center justify-between">
@@ -96,12 +99,12 @@ export function CleanModal({
                   <div className="rounded-xl bg-[#0b0e14] border border-slate-200/[0.08] p-4 space-y-2">
                     <div className="flex items-center justify-between text-[13px]">
                       <span className="text-slate-400">Target</span>
-                      <span className="font-semibold text-[#edf2f7]">
+                      <span className="font-semibold text-[#edf2f7] break-all text-right max-w-[80%]">
                         {customLabel ?? `${itemCount} selected items`}
                       </span>
                     </div>
                     <div className="flex items-center justify-between text-[13px]">
-                      <span className="text-slate-400">Estimated Space to Reclaim</span>
+                      <span className="text-slate-400">Selected size</span>
                       <span className="font-mono-num font-semibold text-emerald-400">
                         {formatBytes(estimatedBytes)}
                       </span>
@@ -114,12 +117,17 @@ export function CleanModal({
                     </div>
                   </div>
 
-                  <div className="flex items-start gap-2.5 text-[12px] text-slate-300 bg-emerald-500/8 border border-emerald-500/20 rounded-xl p-3.5">
-                    <ShieldCheck size={18} className="text-emerald-400 shrink-0 mt-0.5" />
-                    <span>
-                      4-Layer SafetyGuard will re-verify every path immediately before removal to block critical OS, browser, and excluded folders.
-                    </span>
-                  </div>
+                  {targets.length > 0 && <ul className="max-h-32 overflow-y-auto text-xs text-slate-300 space-y-2 break-all">
+                    {targets.map((path, i) => <li key={i}>{path}</li>)}
+                  </ul>}
+                  <label className="flex gap-3 items-center text-sm">
+                    <input type="checkbox" className="accent-rose-400" checked={permanentDelete} disabled={!canRecycle}
+                      onChange={e => onChangePermanent(e.target.checked)} /> Delete permanently
+                  </label>
+                  <p className={permanentDelete ? 'text-rose-300 text-xs' : 'text-slate-300 text-xs'}>
+                    {permanentDelete ? 'This cannot be undone. ' + (!canRecycle ? 'Some targets cannot be recycled. Cancel to change your selection.' : '')
+                      : 'Space becomes available after you empty the Recycle Bin.'}
+                  </p>
                 </>
               )}
 
@@ -142,7 +150,7 @@ export function CleanModal({
                   </div>
                   <div className="flex items-center justify-between text-[12px] text-slate-400 font-mono-num">
                     <span>{formatNumber(progress?.filesRemovedSoFar ?? 0)} files removed</span>
-                    <span className="text-emerald-400">{formatBytes(progress?.bytesReclaimedSoFar ?? 0)} freed</span>
+                    <span className="text-emerald-400">{formatBytes(progress?.bytesReclaimedSoFar ?? 0)} processed</span>
                   </div>
                 </div>
               )}
@@ -154,7 +162,7 @@ export function CleanModal({
                       Space Reclaimed on Drive
                     </span>
                     <AnimatedBytes
-                      bytes={result.netDriveReclaimedBytes > 0 ? result.netDriveReclaimedBytes : result.reportedDeletedBytes}
+                      bytes={result.netDriveReclaimedBytes}
                       className="text-[30px] font-bold text-[#edf2f7]"
                     />
                     <p className="text-[12px] text-slate-400 font-mono-num">
@@ -177,6 +185,9 @@ export function CleanModal({
                     </div>
                   </div>
 
+                  {result.outcomes.some(o => o.status !== 'Deleted') && <div className="text-xs text-amber-200 space-y-2 max-h-28 overflow-auto">
+                    {result.outcomes.filter(o => o.status !== 'Deleted').map(o => <p key={o.candidateId}>{o.title} — {o.message}</p>)}
+                  </div>}
                   {result.followUpGuides.length > 0 && (
                     <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 p-3.5 flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2 text-[12px] text-amber-200">
@@ -206,18 +217,18 @@ export function CleanModal({
                   <>
                     <button
                       type="button"
-                      onClick={onClose}
+                      autoFocus onClick={onClose}
                       className="cs-btn min-h-[38px] px-4 rounded-lg bg-[#171d2a] hover:bg-[#1d2534] border border-slate-200/[0.1] text-slate-200 text-[13px] font-medium"
                     >
                       Cancel
                     </button>
                     <button
                       type="button"
-                      onClick={onConfirm}
-                      className="cs-btn min-h-[38px] px-4 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#07110d] text-[13px] font-semibold flex items-center gap-2"
+                      disabled={!permanentDelete && !canRecycle} onClick={onConfirm}
+                      className={permanentDelete ? "action danger" : "action primary"}
                     >
                       <Trash size={15} weight="bold" />
-                      Confirm Clean
+                      {permanentDelete ? 'Delete permanently' : 'Move to Recycle Bin'}
                     </button>
                   </>
                 ) : (

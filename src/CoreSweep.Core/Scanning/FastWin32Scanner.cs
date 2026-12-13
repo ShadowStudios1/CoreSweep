@@ -1,309 +1,157 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.IO.Enumeration;
 using System.Runtime.InteropServices;
 using CoreSweep.Core.Models;
 
 namespace CoreSweep.Core.Scanning;
 
-/// <summary>
-/// High-throughput multi-threaded Win32 directory scanner using FindFirstFileExW
-/// (FindExInfoBasic + FIND_FIRST_EX_LARGE_FETCH) and \\?\ long-path support.
-/// Used automatically as fallback for non-NTFS volumes, non-admin runs, or targeted scans.
-/// </summary>
+/// <summary>Buffered native directory reads. No shell, indexer, WMI or per-file stat for ordinary files.</summary>
 public sealed class FastWin32Scanner
 {
-    private const int FindExInfoBasic = 1;
-    private const int FindExSearchNameMatch = 0;
-    private const uint FIND_FIRST_EX_LARGE_FETCH = 2;
-    private static readonly IntPtr INVALID_HANDLE = new(-1);
-
-    private const uint FILE_ATTRIBUTE_HIDDEN = 0x0002;
-    private const uint FILE_ATTRIBUTE_SYSTEM = 0x0004;
-    private const uint FILE_ATTRIBUTE_DIRECTORY = 0x0010;
-    private const uint FILE_ATTRIBUTE_SPARSE_FILE = 0x0200;
-    private const uint FILE_ATTRIBUTE_REPARSE_POINT = 0x0400;
-    private const uint FILE_ATTRIBUTE_COMPRESSED = 0x0800;
-    private const uint FILE_ATTRIBUTE_OFFLINE = 0x1000;
-    private const uint FILE_ATTRIBUTE_RECALL_ON_OPEN = 0x00040000;
-    private const uint FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS = 0x00400000;
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct WIN32_FIND_DATAW
-    {
-        public uint dwFileAttributes;
-        public System.Runtime.InteropServices.ComTypes.FILETIME ftCreationTime;
-        public System.Runtime.InteropServices.ComTypes.FILETIME ftLastAccessTime;
-        public System.Runtime.InteropServices.ComTypes.FILETIME ftLastWriteTime;
-        public uint nFileSizeHigh;
-        public uint nFileSizeLow;
-        public uint dwReserved0;
-        public uint dwReserved1;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
-        public string cFileName;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)]
-        public string cAlternateFileName;
-    }
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern IntPtr FindFirstFileExW(
-        string lpFileName,
-        int fInfoLevelId,
-        out WIN32_FIND_DATAW lpFindFileData,
-        int fSearchOp,
-        IntPtr lpSearchFilter,
-        uint dwAdditionalFlags);
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern bool FindNextFileW(IntPtr hFindFile, out WIN32_FIND_DATAW lpFindFileData);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool FindClose(IntPtr hFindFile);
+    private const FileAttributes Recall = FileAttributes.Offline | (FileAttributes)0x40000 | (FileAttributes)0x400000;
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern uint GetCompressedFileSizeW(string lpFileName, out uint lpFileSizeHigh);
 
-    public ScannedVolumeTree ScanDirectory(
-        string rootPath,
-        string scanId,
-        bool isElevated,
-        Action<ScanProgressEvent>? onProgress,
-        CancellationToken ct)
+    private static readonly EnumerationOptions Options = new()
     {
-        string cleanRoot = rootPath.TrimEnd('\\');
-        if (cleanRoot.Length == 2 && cleanRoot[1] == ':')
-            cleanRoot += "\\";
+        AttributesToSkip = 0, IgnoreInaccessible = false, RecurseSubdirectories = false,
+        BufferSize = 64 * 1024
+    };
+
+    public ScannedVolumeTree ScanDirectory(string rootPath, string scanId, bool isElevated,
+        Action<ScanProgressEvent>? onProgress, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootPath));
+        if (!Directory.Exists(root)) throw new DirectoryNotFoundException("Choose an accessible local folder.");
+        for (var dir = new DirectoryInfo(root); dir != null; dir = dir.Parent)
+            if (dir.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                throw new IOException("Choose the original folder instead of a link or junction.");
 
         var sw = Stopwatch.StartNew();
-        var nodes = new List<CompactTreeNode>(131_072);
-        var sync = new object();
+        var nodes = new NodeStore();
+        nodes.Add(new() { Name = root.TrimEnd('\\'), ParentIndex = -1, Flags = 1 });
+        var pending = new ConcurrentQueue<(string Path, int Id)>();
+        pending.Enqueue((root, 0));
+        int workers = Math.Clamp(Environment.ProcessorCount, 2, 8);
+        using var signal = new SemaphoreSlim(1);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        // Counts queued AND claimed work. A worker cannot terminate the scan while
+        // another has dequeued the last folder and is about to publish its children.
+        int outstanding = 1;
+        long skipped = 0, denied = 0, lastReport = 0, discovered = 0;
+        string engine = "Parallel folders";
 
-        // Root node at index 0
-        nodes.Add(new CompactTreeNode
+        async Task Worker()
         {
-            Name = cleanRoot.TrimEnd('\\'),
-            ParentIndex = -1,
-            FirstChildIndex = -1,
-            NextSiblingIndex = -1,
-            Flags = 1
-        });
-
-        long totalRecords = 1;
-        long skippedReparse = 0;
-        long accessDenied = 0;
-        long lastReportMs = 0;
-
-        var pending = new ConcurrentQueue<(string DirPath, int NodeIndex, int Depth)>();
-        pending.Enqueue((cleanRoot, 0, 0));
-
-        int activeWorkers = 0;
-        int workerCount = Math.Clamp(Environment.ProcessorCount, 2, 8);
-        using var doneEvent = new ManualResetEventSlim(false);
-
-        void WorkerLoop()
-        {
-            var localNodes = new List<CompactTreeNode>(256);
-
-            while (!ct.IsCancellationRequested)
+            var batch = new CompactTreeNode[256];
+            var names = new NameCache();
+            int used = 0;
+            long bytes = 0;
+            void Flush(string parent)
             {
-                if (!pending.TryDequeue(out var work))
+                if (used == 0) return;
+                int start;
+                lock (nodes)
                 {
-                    if (Volatile.Read(ref activeWorkers) == 0 && pending.IsEmpty)
-                    {
-                        doneEvent.Set();
-                        break;
-                    }
-                    Thread.Sleep(2);
-                    continue;
+                    start = nodes.Length;
+                    nodes.Append(batch.AsSpan(0, used));
                 }
-
-                Interlocked.Increment(ref activeWorkers);
-                try
+                for (int i = 0; i < used; i++)
                 {
-                    if (work.Depth > 120) continue;
-                    string searchPattern = ToLongPath(work.DirPath.TrimEnd('\\') + @"\*");
-
-                    IntPtr handle = FindFirstFileExW(searchPattern, FindExInfoBasic, out var fd, FindExSearchNameMatch, IntPtr.Zero, FIND_FIRST_EX_LARGE_FETCH);
-                    if (handle == INVALID_HANDLE)
+                    if (batch[i].IsReparsePoint) Interlocked.Increment(ref skipped);
+                    else if (batch[i].IsDirectory)
                     {
-                        handle = FindFirstFileExW(searchPattern, 0, out fd, FindExSearchNameMatch, IntPtr.Zero, 0);
+                        Interlocked.Increment(ref outstanding);
+                        pending.Enqueue((Path.Join(parent, batch[i].Name), start + i));
+                        signal.Release();
                     }
-                    if (handle == INVALID_HANDLE)
+                }
+                long total = Interlocked.Add(ref discovered, bytes);
+                long now = sw.ElapsedMilliseconds, last = Volatile.Read(ref lastReport);
+                if (now - last >= 100 && Interlocked.CompareExchange(ref lastReport, now, last) == last)
+                    onProgress?.Invoke(new ScanProgressEvent
                     {
-                        Interlocked.Increment(ref accessDenied);
-                        continue;
-                    }
+                        ScanId = scanId, DriveRoot = root, Engine = engine, Phase = "Reading folders",
+                        RecordsProcessed = start + used, ElapsedMs = now, BytesDiscovered = total
+                    });
+                used = 0;
+                bytes = 0;
+            }
 
-                    localNodes.Clear();
-                    var subDirsToQueue = new List<(string Path, int LocalOffset)>();
-
+            try
+            {
+                while (true)
+                {
+                    await signal.WaitAsync(stop.Token).ConfigureAwait(false);
+                    if (!pending.TryDequeue(out var dir)) return; // termination signal
                     try
                     {
-                        do
+                        var entries = new FileSystemEnumerable<CompactTreeNode>(dir.Path,
+                            (ref FileSystemEntry entry) => ReadEntry(ref entry, names), Options);
+                        foreach (var entry in entries)
                         {
-                            string name = fd.cFileName;
-                            if (name is "." or "..") continue;
-
-                            uint attrs = fd.dwFileAttributes;
-                            bool isDir = (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0;
-                            bool isReparse = (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
-                            string childPath = work.DirPath.TrimEnd('\\') + "\\" + name;
-
-                            if (isReparse)
-                                Interlocked.Increment(ref skippedReparse);
-
-                            long logical = 0;
-                            long allocated = 0;
-                            if (!isDir)
-                            {
-                                logical = (((long)fd.nFileSizeHigh) << 32) | fd.nFileSizeLow;
-                                allocated = GetAllocatedFileBytes(ToLongPath(childPath), attrs, logical);
-                            }
-
-                            long utcTicks = ExtractFileTimeUtcTicks(fd.ftLastWriteTime);
-                            byte flags = 0;
-                            if (isDir) flags |= 1;
-                            if (isReparse) flags |= 2;
-                            if ((attrs & FILE_ATTRIBUTE_HIDDEN) != 0) flags |= 4;
-                            if ((attrs & FILE_ATTRIBUTE_SYSTEM) != 0) flags |= 8;
-
-                            int localOffset = localNodes.Count;
-                            localNodes.Add(new CompactTreeNode
-                            {
-                                Name = name,
-                                ParentIndex = work.NodeIndex,
-                                FirstChildIndex = -1,
-                                NextSiblingIndex = -1,
-                                LogicalBytes = logical,
-                                AllocatedBytes = allocated,
-                                FileCount = isDir ? 0 : 1,
-                                LastModifiedUtcTicks = utcTicks,
-                                Flags = flags
-                            });
-
-                            if (isDir && !isReparse)
-                            {
-                                subDirsToQueue.Add((childPath, localOffset));
-                            }
-                        } while (!ct.IsCancellationRequested && FindNextFileW(handle, out fd));
-                    }
-                    finally
-                    {
-                        FindClose(handle);
-                    }
-
-                    if (localNodes.Count > 0)
-                    {
-                        int baseIdx;
-                        lock (sync)
-                        {
-                            baseIdx = nodes.Count;
-                            nodes.AddRange(localNodes);
-                        }
-
-                        long countNow = Interlocked.Add(ref totalRecords, localNodes.Count);
-                        foreach (var sub in subDirsToQueue)
-                        {
-                            pending.Enqueue((sub.Path, baseIdx + sub.LocalOffset, work.Depth + 1));
-                        }
-
-                        long nowMs = sw.ElapsedMilliseconds;
-                        long prevMs = Interlocked.Read(ref lastReportMs);
-                        if (nowMs - prevMs >= 100 && Interlocked.CompareExchange(ref lastReportMs, nowMs, prevMs) == prevMs)
-                        {
-                            onProgress?.Invoke(new ScanProgressEvent
-                            {
-                                ScanId = scanId,
-                                DriveRoot = cleanRoot,
-                                Engine = "Win32 Parallel",
-                                Phase = "Scanning Directory Tree",
-                                RecordsProcessed = countNow,
-                                ElapsedMs = nowMs,
-                                PercentComplete = 50.0
-                            });
+                            stop.Token.ThrowIfCancellationRequested();
+                            batch[used] = entry;
+                            batch[used++].ParentIndex = dir.Id;
+                            bytes += entry.AllocatedBytes;
+                            if (used == batch.Length) Flush(dir.Path);
                         }
                     }
-                }
-                finally
-                {
-                    if (Interlocked.Decrement(ref activeWorkers) == 0 && pending.IsEmpty)
+                    catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
                     {
-                        doneEvent.Set();
+                        if (dir.Id == 0) throw;
+                        Interlocked.Increment(ref denied);
+                    }
+                    Flush(dir.Path);
+                    if (Interlocked.Decrement(ref outstanding) == 0)
+                    {
+                        signal.Release(workers);
+                        return;
                     }
                 }
             }
+            catch
+            {
+                stop.Cancel();
+                throw;
+            }
         }
 
-        var tasks = new Task[workerCount];
-        for (int i = 0; i < workerCount; i++)
-        {
-            tasks[i] = Task.Run(WorkerLoop, ct);
-        }
-
-        try
-        {
-            doneEvent.Wait(ct);
-        }
-        finally
-        {
-            Task.WaitAll(tasks);
-        }
-
-        var nodeArray = nodes.ToArray();
-        var tree = ScannedVolumeTree.BuildFromLinkedNodes(
-            cleanRoot,
-            "Win32 Parallel",
-            isElevated,
-            nodeArray,
-            0,
-            skippedReparse,
-            accessDenied,
-            sw.ElapsedMilliseconds);
-
+        var tasks = Enumerable.Range(0, workers).Select(_ => Task.Run(Worker)).ToArray();
+        Task.WhenAll(tasks).GetAwaiter().GetResult();
+        ct.ThrowIfCancellationRequested();
+        var tree = ScannedVolumeTree.Build(root, engine, isElevated, nodes, 0, skipped, denied, sw.ElapsedMilliseconds, ct);
         onProgress?.Invoke(new ScanProgressEvent
         {
-            ScanId = scanId,
-            DriveRoot = cleanRoot,
-            Engine = "Win32 Parallel",
-            Phase = "Complete",
-            RecordsProcessed = nodeArray.Length,
-            TotalEstimatedRecords = nodeArray.Length,
-            BytesDiscovered = tree.TotalAllocatedBytes,
-            ElapsedMs = sw.ElapsedMilliseconds,
-            PercentComplete = 100.0,
-            IsComplete = true
+            ScanId = scanId, DriveRoot = root, Engine = engine, Phase = "Complete",
+            RecordsProcessed = nodes.Length, TotalEstimatedRecords = nodes.Length,
+            BytesDiscovered = tree.TotalAllocatedBytes, ElapsedMs = sw.ElapsedMilliseconds,
+            PercentComplete = 100, IsComplete = true
         });
-
         return tree;
     }
 
-    private static string ToLongPath(string p)
+    private static CompactTreeNode ReadEntry(ref FileSystemEntry entry, NameCache names)
     {
-        if (p.StartsWith(@"\\?\", StringComparison.Ordinal)) return p;
-        if (p.StartsWith(@"\\", StringComparison.Ordinal)) return @"\\?\UNC\" + p[2..];
-        return @"\\?\" + p;
-    }
-
-    private static long GetAllocatedFileBytes(string longPath, uint attrs, long logicalSize)
-    {
-        if ((attrs & (FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_OFFLINE)) != 0)
+        var attrs = entry.Attributes;
+        bool link = (attrs & FileAttributes.ReparsePoint) != 0;
+        long logical = entry.IsDirectory ? 0 : entry.Length;
+        long allocated = link || (attrs & Recall) != 0 ? 0 : logical;
+        if (allocated > 0 && (attrs & (FileAttributes.Compressed | FileAttributes.SparseFile)) != 0)
         {
-            uint lo = GetCompressedFileSizeW(longPath, out uint hi);
-            if (lo == 0xFFFFFFFF && Marshal.GetLastWin32Error() != 0) return 0;
-            return (((long)hi) << 32) | lo;
+            uint lo = GetCompressedFileSizeW(@"\\?\" + entry.ToFullPath(), out uint hi);
+            if (lo != uint.MaxValue || Marshal.GetLastWin32Error() == 0)
+                allocated = ((long)hi << 32) | lo;
         }
-        if ((attrs & (FILE_ATTRIBUTE_SPARSE_FILE | FILE_ATTRIBUTE_COMPRESSED)) != 0)
+        return new()
         {
-            uint lo = GetCompressedFileSizeW(longPath, out uint hi);
-            if (lo == 0xFFFFFFFF && Marshal.GetLastWin32Error() != 0) return logicalSize;
-            return (((long)hi) << 32) | lo;
-        }
-        return logicalSize;
-    }
-
-    private static long ExtractFileTimeUtcTicks(System.Runtime.InteropServices.ComTypes.FILETIME ft)
-    {
-        long hft = (((long)ft.dwHighDateTime) << 32) | (uint)ft.dwLowDateTime;
-        if (hft <= 0 || hft > 2650467743999999999L) return 0;
-        try { return DateTime.FromFileTimeUtc(hft).Ticks; } catch { return 0; }
+            Name = names.Get(entry.FileName), LogicalBytes = logical, AllocatedBytes = allocated,
+            FileCount = entry.IsDirectory ? 0 : 1, LastModifiedUtcTicks = entry.LastWriteTimeUtc.UtcTicks,
+            Flags = (byte)((entry.IsDirectory ? 1 : 0) | (link ? 2 : 0) |
+                ((attrs & FileAttributes.Hidden) != 0 ? 4 : 0) | ((attrs & FileAttributes.System) != 0 ? 8 : 0))
+        };
     }
 }

@@ -13,14 +13,14 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { bridge } from '../lib/bridge';
 import type { DriveScanSummary, StorageNodeDto } from '../types/ipc';
-import { formatBytes, formatDate, formatNumber } from '../utils/format';
+import { formatBytes, formatDate, formatNumber, scanLabel } from '../utils/format';
 
 interface StorageExplorerProps {
   scan: DriveScanSummary;
   onExcludePath: (path: string, note: string) => void;
   onRequestDeletePath: (node: StorageNodeDto) => void;
   onOpenFolder: (path: string) => void;
-  refreshToken: number;
+  initialType?: string;
 }
 
 type ExplorerTab = 'tree' | 'largestFolders' | 'largest' | 'search';
@@ -39,195 +39,117 @@ export function StorageExplorer({
   onExcludePath,
   onRequestDeletePath,
   onOpenFolder,
-  refreshToken,
+  initialType,
 }: StorageExplorerProps) {
-  const [tab, setTab] = useState<ExplorerTab>('tree');
+  const [tab, setTab] = useState<ExplorerTab>(initialType ? 'search' : 'tree');
   const [currentNodeId, setCurrentNodeId] = useState<number>(scan.rootNodeId);
   const [breadcrumb, setBreadcrumb] = useState<StorageNodeDto[]>([]);
   const [children, setChildren] = useState<StorageNodeDto[]>(scan.topChildren);
-  const [largestFiles, setLargestFiles] = useState<StorageNodeDto[]>(scan.largestFiles);
-  const [largestFolders, setLargestFolders] = useState<StorageNodeDto[]>(scan.largestFolders ?? []);
+  const largestFiles = scan.largestFiles;
+  const [largestFolders, setLargestFolders] = useState<StorageNodeDto[]>([]);
   const [folderMode, setFolderMode] = useState<'subtree' | 'direct'>('subtree');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<StorageNodeDto[]>([]);
   const [sortBy, setSortBy] = useState<'allocated' | 'files' | 'name' | 'modified'>('allocated');
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
-    setCurrentNodeId(scan.rootNodeId);
-    setChildren(scan.topChildren);
-    setLargestFiles(scan.largestFiles);
-    setLargestFolders(scan.largestFolders ?? []);
-  }, [scan, refreshToken]);
-
-  useEffect(() => {
-    let active = true;
-    if (tab !== 'largestFolders') return;
-    setLoading(true);
-    bridge
-      .getTopFolders(150, folderMode, undefined, folderMode === 'direct' ? 1 : 2)
-      .then((folders) => {
-        if (!active) return;
-        setLargestFolders(folders);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [tab, folderMode, scan, refreshToken]);
-
-  useEffect(() => {
-    let active = true;
-    if (tab !== 'tree') return;
-    setLoading(true);
-    Promise.all([
-      bridge.getChildren(currentNodeId, sortBy, true, 0, 250),
-      bridge.getBreadcrumb(currentNodeId),
-    ])
-      .then(([kids, crumbs]) => {
-        if (!active) return;
-        setChildren(kids);
-        setBreadcrumb(crumbs);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [currentNodeId, sortBy, tab, refreshToken]);
-
-  const handleSearch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!searchQuery.trim()) return;
-    setTab('search');
-    setLoading(true);
-    try {
-      const res = await bridge.searchTree(searchQuery.trim(), 120);
-      setSearchResults(res);
-    } finally {
-      setLoading(false);
-    }
+  const [folderOnly, setFolderOnly] = useState<'all' | 'folders' | 'files'>(initialType ? 'files' : 'all');
+  const [type, setType] = useState(initialType ?? '');
+  const [min, setMin] = useState(0);
+  const [age, setAge] = useState(0);
+  const [page, setPage] = useState(0);
+  const [desc, setDesc] = useState(true);
+  const [error, setError] = useState('');
+  const pageSize = 100;
+  const go = (id: number) => {
+    setTab('tree');
+    setPage(0);
+    setCurrentNodeId(id);
   };
 
-  const activeList =
-    tab === 'tree'
-      ? children
-      : tab === 'largestFolders'
-        ? largestFolders
-        : tab === 'largest'
-          ? largestFiles
-          : searchResults;
-  const treemapNodes = tab === 'tree' ? children.filter((c) => c.allocatedBytes > 0).slice(0, 7) : [];
-  const treemapTotal = treemapNodes.reduce((acc, n) => acc + n.allocatedBytes, 0) || 1;
+  useEffect(() => {
+    let active = true;
+    setError('');
+    setLoading(tab !== 'largest');
+    const load = async () => {
+      try {
+        if (tab === 'largestFolders') {
+          const result = await bridge.getTopFolders(150, folderMode, undefined, 1);
+          if (active) setLargestFolders(result);
+        } else if (tab === 'tree') {
+          const [kids, crumbs] = await Promise.all([
+            bridge.getChildren(currentNodeId, sortBy, desc, page * pageSize, pageSize + 1),
+            bridge.getBreadcrumb(currentNodeId),
+          ]);
+          if (active) { setChildren(kids); setBreadcrumb(crumbs); }
+        } else if (tab === 'search') {
+          const hits = await bridge.searchTree(searchQuery, 150, {
+            minBytes: min * 1048576, olderDays: age, kind: folderOnly, fileType: type || undefined,
+          });
+          if (active) setSearchResults(hits);
+        }
+      } catch (e) {
+        if (active) setError(String(e));
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    const timer = window.setTimeout(load, tab === 'search' ? 115 : 0);
+    return () => { active = false; clearTimeout(timer); };
+  }, [tab, currentNodeId, folderMode, sortBy, desc, page, searchQuery, min, age, folderOnly, type]);
 
-  const canGoUp = breadcrumb.length > 1;
-  const parentCrumb = canGoUp ? breadcrumb[breadcrumb.length - 2] : null;
+  const activeList = tab === 'tree' ? children.slice(0, pageSize) :
+    tab === 'largestFolders' ? largestFolders : tab === 'largest' ? largestFiles : searchResults;
+  const treemapNodes = tab === 'tree' && !loading && !error && sortBy === 'allocated' && desc && page === 0
+    ? children.filter(c => c.allocatedBytes > 0).slice(0, 7) : [];
+  const treemapTotal = treemapNodes.reduce((sum, n) => sum + n.allocatedBytes, 0) || 1;
+  const parentCrumb = breadcrumb.at(-2);
+  const canGoUp = !!parentCrumb;
 
   return (
-    <div className="h-full flex flex-col overflow-hidden">
-      {/* Top Toolbar */}
-      <div className="px-6 py-4 border-b border-slate-200/[0.07] bg-[#111620] space-y-3 shrink-0">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            {(['tree', 'largestFolders', 'largest', 'search'] as ExplorerTab[]).map((t) => {
-              const label =
-                t === 'tree'
-                  ? 'Directory Tree'
-                  : t === 'largestFolders'
-                    ? 'Largest Folders'
-                    : t === 'largest'
-                      ? 'Largest Files'
-                      : 'Search Results';
-              const active = tab === t;
-              return (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setTab(t)}
-                  className={`cs-btn h-[36px] px-3.5 rounded-lg text-[13px] font-medium border ${
-                    active
-                      ? 'bg-[#1d2534] border-slate-200/[0.16] text-[#edf2f7]'
-                      : 'bg-transparent border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-200/[0.04]'
-                  }`}
-                >
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex items-center gap-2.5">
-            {tab === 'largestFolders' && (
-              <div className="inline-flex items-center p-0.5 rounded-lg bg-[#0b0e14] border border-slate-200/[0.12]">
-                <button
-                  type="button"
-                  onClick={() => setFolderMode('subtree')}
-                  className={`cs-btn h-[30px] px-2.5 rounded-md text-[12px] font-medium ${
-                    folderMode === 'subtree'
-                      ? 'bg-[#1d2534] text-[#edf2f7]'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  Subfolder Total Size
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFolderMode('direct')}
-                  className={`cs-btn h-[30px] px-2.5 rounded-md text-[12px] font-medium ${
-                    folderMode === 'direct'
-                      ? 'bg-[#1d2534] text-[#edf2f7]'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  Direct Files in Folder
-                </button>
-              </div>
-            )}
-
-            {tab === 'tree' && (
-              <select
-                aria-label="Sort storage items"
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                className="h-[36px] px-2.5 rounded-lg bg-[#0b0e14] border border-slate-200/[0.12] text-[12px] text-slate-200"
-              >
-                <option value="allocated">Sort: Size on Disk</option>
-                <option value="files">Sort: File Count</option>
-                <option value="modified">Sort: Last Modified</option>
-                <option value="name">Sort: Name</option>
-              </select>
-            )}
-
-            <form onSubmit={handleSearch} className="flex items-center gap-1.5">
-              <div className="relative">
-                <MagnifyingGlass
-                  size={15}
-                  className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none"
-                />
-                <input
-                  id="explorer-search"
-                  aria-label="Search files and folders"
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search 1M+ files instantly..."
-                  className="h-[36px] w-[240px] pl-8 pr-3 rounded-lg bg-[#0b0e14] border border-slate-200/[0.12] text-[12px] text-[#edf2f7] placeholder:text-slate-500"
-                />
-              </div>
-              <button
-                type="submit"
-                className="cs-btn h-[36px] px-3 rounded-lg bg-[#171d2a] hover:bg-[#1d2534] border border-slate-200/[0.1] text-[12px] font-medium text-slate-200"
-              >
-                Find
-              </button>
-            </form>
+    <div className="h-full flex flex-col overflow-hidden appear">
+      <div className="px-6 pt-5 pb-3 border-b border-slate-200/[0.07] space-y-3 shrink-0">
+        <div className="row">
+          <h1 className="section-title">Explorer</h1>
+          <div className="actions">
+            <MagnifyingGlass size={19} />
+            <input type="search" className="field" placeholder="Search the entire scan" value={searchQuery} aria-label="Search files and folders"
+              onChange={e => { setTab('search'); setSearchQuery(e.target.value); }} onFocus={() => setTab('search')} />
           </div>
         </div>
+        <div className="row flex-wrap">
+          <div className="segments">
+            {(['tree', 'largestFolders', 'largest', 'search'] as const).map((key, i) =>
+              <button key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>
+                {['Folders', 'Largest folders', 'Largest files', 'Search'][i]}
+              </button>)}
+          </div>
+          {tab === 'tree' && <div className="actions">
+            <select className="field" aria-label="Sort by" value={sortBy} onChange={e => { setSortBy(e.target.value as typeof sortBy); setPage(0); }}>
+              <option value="allocated">Size</option><option value="files">File count</option>
+              <option value="name">Name</option><option value="modified">Last modified</option>
+            </select>
+            <button className="action" onClick={() => { setDesc(!desc); setPage(0); }}>{desc ? '↓ Descending' : '↑ Ascending'}</button>
+          </div>}
+          {tab === 'largestFolders' && <select className="field" aria-label="Rank folders by" value={folderMode} onChange={e => setFolderMode(e.target.value as typeof folderMode)}>
+            <option value="subtree">Include subfolders</option><option value="direct">Direct files only</option>
+          </select>}
+        </div>
+        {tab === 'search' && <div className="actions flex-wrap">
+          <select className="field" aria-label="Entry kind" value={folderOnly} onChange={e => { setFolderOnly(e.target.value as typeof folderOnly); setType(''); }}>
+            <option value="all">Files &amp; folders</option><option value="files">Files</option><option value="folders">Folders</option>
+          </select>
+          <select className="field" aria-label="File type" value={type} disabled={folderOnly === 'folders'} onChange={e => setType(e.target.value)}>
+            <option value="">All types</option>{scan.fileTypes.map(g => <option key={g.label}>{g.label}</option>)}
+          </select>
+          <select className="field" aria-label="Minimum size" value={min} onChange={e => setMin(Number(e.target.value))}>
+            <option value="0">Any size</option>{[1,10,100,500,1024].map(n => <option key={n} value={n}>{n} MB+</option>)}
+          </select>
+          <select className="field" aria-label="Last change" value={age} onChange={e => setAge(Number(e.target.value))}>
+            <option value="0">Any age</option>{[7,30,90,180,365].map(n => <option key={n} value={n}>Unchanged {n}d+</option>)}
+          </select>
+          <button className="text-link" onClick={() => { setAge(0); setType(''); setFolderOnly('all'); setMin(0); setSearchQuery(''); }}>Clear</button>
+        </div>}
 
         {/* Breadcrumb bar */}
         {tab === 'tree' && (
@@ -235,7 +157,7 @@ export function StorageExplorer({
             <button
               type="button"
               disabled={!canGoUp}
-              onClick={() => parentCrumb && setCurrentNodeId(parentCrumb.nodeId)}
+              onClick={() => parentCrumb && go(parentCrumb.nodeId)}
               aria-label="Go up one folder"
               className="cs-btn h-[30px] px-2 rounded bg-[#171d2a] border border-slate-200/[0.08] text-slate-300 disabled:opacity-35 flex items-center gap-1 shrink-0"
             >
@@ -249,14 +171,14 @@ export function StorageExplorer({
                   {idx > 0 && <CaretRight size={12} className="text-slate-600" />}
                   <button
                     type="button"
-                    onClick={() => setCurrentNodeId(b.nodeId)}
+                    onClick={() => go(b.nodeId)}
                     className={`cs-btn px-2 py-1 rounded text-[12px] font-mono-num ${
                       idx === breadcrumb.length - 1
                         ? 'bg-emerald-500/12 text-emerald-300 font-medium'
                         : 'text-slate-400 hover:text-slate-200 hover:bg-slate-200/[0.05]'
                     }`}
                   >
-                    {b.name}
+                    {idx === 0 ? scanLabel(b.name) : b.name}
                   </button>
                 </div>
               ))}
@@ -269,27 +191,27 @@ export function StorageExplorer({
       {tab === 'tree' && treemapNodes.length > 0 && (
         <div className="px-6 pt-4 pb-2 shrink-0">
           <div className="flex items-center justify-between text-[11px] text-slate-400 mb-2">
-            <span>Top Space Consumers in Current Folder (click a block to drill down)</span>
+            <span>Largest items in this folder</span>
             <span className="font-mono-num">{formatBytes(treemapTotal)} shown</span>
           </div>
           <div className="h-[58px] w-full flex gap-1.5 rounded-lg overflow-hidden">
             {treemapNodes.map((node, idx) => {
-              const pct = Math.max(6, (node.allocatedBytes / treemapTotal) * 100);
+              const pct = (node.allocatedBytes / treemapTotal) * 100;
               const colorCls = TREEMAP_PALETTE[idx % TREEMAP_PALETTE.length];
               return (
                 <button
                   key={node.nodeId}
                   type="button"
-                  disabled={!node.isDirectory}
-                  onClick={() => node.isDirectory && setCurrentNodeId(node.nodeId)}
-                  style={{ width: `${pct}%` }}
+                  disabled={!node.isDirectory || node.isReparsePoint}
+                  onClick={() => node.isDirectory && go(node.nodeId)}
+                  style={{ flex: pct, minWidth: 0, paddingInline: 0 }}
                   title={`${node.name} — ${formatBytes(node.allocatedBytes)} (${node.percentOfParent}%)`}
                   className={`cs-btn h-full rounded-md border px-2.5 py-1.5 text-left flex flex-col justify-between overflow-hidden ${colorCls} ${
                     node.isDirectory ? 'cursor-pointer' : 'cursor-default opacity-80'
                   }`}
                 >
-                  <span className="text-[11px] font-medium truncate w-full">{node.name}</span>
-                  <span className="text-[11px] font-mono-num opacity-85 truncate">
+                  <span className="text-[11px] font-medium truncate px-2 w-full">{node.name}</span>
+                  <span className="text-[11px] font-mono-num opacity-85 truncate px-2">
                     {formatBytes(node.allocatedBytes, 1)}
                   </span>
                 </button>
@@ -300,9 +222,9 @@ export function StorageExplorer({
       )}
 
       {/* Main Directory / File List */}
-      <div className="flex-1 overflow-y-auto px-6 py-3">
+      <div key={[tab, page, currentNodeId, sortBy, desc].join()} className="flex-1 overflow-y-auto px-6 py-3">
         <div className="rounded-xl border border-slate-200/[0.08] bg-[#111620] overflow-hidden">
-          <div className="grid grid-cols-[1fr_140px_96px_96px_118px] gap-3 px-4 py-2.5 border-b border-slate-200/[0.07] text-[11px] font-medium text-slate-400 bg-[#141a26]">
+          <div className="grid grid-cols-[minmax(0,1fr)_120px_64px_72px_105px] gap-3 px-4 py-2.5 border-b border-slate-200/[0.07] text-[11px] font-medium text-slate-400 bg-[#141a26]">
             <span>Name & Path</span>
             <span className="text-right">Size on Disk</span>
             <span className="text-right">Share</span>
@@ -310,7 +232,7 @@ export function StorageExplorer({
             <span className="text-right">Actions</span>
           </div>
 
-          {loading ? (
+          {error ? <p role="alert" className="p-5">{error}</p> : loading ? (
             <div className="p-4 space-y-2.5">
               {Array.from({ length: 8 }).map((_, i) => (
                 <div key={i} className="h-10 rounded-lg cs-skeleton" />
@@ -318,7 +240,7 @@ export function StorageExplorer({
             </div>
           ) : activeList.length === 0 ? (
             <div className="p-10 text-center text-[13px] text-slate-400">
-              {tab === 'search' ? 'No matching files or folders found.' : 'This folder is empty.'}
+              {tab === 'search' ? 'Enter a name or adjust the filters to see matching items.' : 'No entries to show.'}
             </div>
           ) : (
             <AnimatePresence mode="wait">
@@ -333,7 +255,7 @@ export function StorageExplorer({
                 {activeList.map((node) => (
                   <div
                     key={node.nodeId}
-                    className="cs-row-hover grid grid-cols-[1fr_140px_96px_96px_118px] gap-3 items-center px-4 py-2.5 text-[13px]"
+                    className="cs-row-hover grid grid-cols-[minmax(0,1fr)_120px_64px_72px_105px] gap-3 items-center px-4 py-2.5 text-[13px]"
                   >
                     <div className="min-w-0 flex items-center gap-2.5">
                       {node.isDirectory ? (
@@ -349,7 +271,7 @@ export function StorageExplorer({
                               type="button"
                               onClick={() => {
                                 setTab('tree');
-                                setCurrentNodeId(node.nodeId);
+                                go(node.nodeId);
                               }}
                               className="font-medium text-[#edf2f7] hover:text-emerald-300 truncate text-left"
                             >
@@ -377,11 +299,11 @@ export function StorageExplorer({
                         </div>
 
                         {tab !== 'tree' ? (
-                          <div className="text-[11px] text-slate-500 font-mono-num truncate">
+                          <div className="text-[11px] text-slate-400 font-mono-num truncate">
                             {node.fullPath}
                           </div>
                         ) : (
-                          <div className="text-[11px] text-slate-500 font-mono-num">
+                          <div className="text-[11px] text-slate-400 font-mono-num">
                             Modified {formatDate(node.lastModifiedUnixMs)}
                           </div>
                         )}
@@ -399,7 +321,7 @@ export function StorageExplorer({
                           style={{
                             width: `${Math.min(
                               100,
-                              Math.max(2, tab === 'tree' ? node.percentOfParent : node.percentOfVolume * 4)
+                              Math.max(0, tab === 'tree' ? node.percentOfParent : node.percentOfVolume)
                             )}%`,
                           }}
                         />
@@ -436,7 +358,7 @@ export function StorageExplorer({
                       </button>
                       <button
                         type="button"
-                        disabled={node.isProtected}
+                        disabled={node.isProtected || (tab === 'largestFolders' && folderMode === 'direct')}
                         title={
                           node.isProtected
                             ? node.protectionReason ?? 'Protected by 4-Layer SafetyGuard'
@@ -456,6 +378,14 @@ export function StorageExplorer({
           )}
         </div>
       </div>
+      {!error && !loading && <div className="row px-6 pb-4 text-xs text-slate-400">
+        <span>{activeList.length} shown {tab !== 'tree' && activeList.length >= (tab === 'largest' ? 120 : 150) && '· largest results only'}</span>
+        {tab === 'tree' && (page > 0 || children.length > pageSize) && <div className="actions">
+          <button className="action" disabled={!page} onClick={() => setPage(page - 1)}>Previous</button>
+          Page {page + 1}
+          <button className="action" disabled={children.length <= pageSize} onClick={() => setPage(page + 1)}>Next</button>
+        </div>}
+      </div>}
     </div>
   );
 }

@@ -82,27 +82,33 @@ public sealed class DriveScanSummary
     public int RootNodeId { get; init; }
     public List<StorageNodeDto> TopChildren { get; init; } = [];
     public List<StorageNodeDto> LargestFiles { get; init; } = [];
-    public List<StorageNodeDto> LargestFolders { get; init; } = [];
+    public List<SpaceBucket> FileTypes { get; init; } = [];
+    public List<SpaceBucket> AgeBands { get; init; } = [];
+    public List<SpaceInsight> Insights { get; init; } = [];
 }
+
+public record SpaceBucket(string Label, long Bytes, int Files);
+public record SpaceInsight(string Title, string Detail, long Bytes, List<StorageNodeDto> Items, bool CanCompare = false);
 
 /// <summary>
 /// Compact node stored in memory for millions of records with minimal GC overhead.
 /// </summary>
 public struct CompactTreeNode
 {
-    public ulong FileRefNumber;
-    public ulong ParentFileRefNumber;
     public int ParentIndex;
     public int FirstChildIndex;
     public int NextSiblingIndex;
     public string Name;
     public long LogicalBytes;
     public long AllocatedBytes;
-    public long FileCount;
-    public long DirCount;
+    public int FileCount;
+    public int DirCount;
     public long LastModifiedUtcTicks;
-    public byte Flags; // bit 0: IsDir, bit 1: IsReparse, bit 2: IsHidden, bit 3: IsSystem
+    // Fits in the existing padding. Bits represent pairs in the file name.
+    internal ushort NameMask;
+    public byte Flags; // bit 0: IsDir, bit 1: IsReparse, bit 2: IsHidden, bit 3: IsSystem, bit 4: reachable
 
+    public readonly bool IsReachable => (Flags & 16) != 0;
     public readonly bool IsDirectory => (Flags & 1) != 0;
     public readonly bool IsReparsePoint => (Flags & 2) != 0;
 }

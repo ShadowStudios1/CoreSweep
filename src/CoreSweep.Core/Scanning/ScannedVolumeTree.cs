@@ -8,9 +8,9 @@ namespace CoreSweep.Core.Scanning;
 /// Compact in-memory storage tree supporting O(1) child queries, treemap slices,
 /// top largest files, and fast path lookup across 1.5M+ filesystem nodes.
 /// </summary>
-public sealed class ScannedVolumeTree
+public sealed partial class ScannedVolumeTree
 {
-    private readonly CompactTreeNode[] _nodes;
+    private readonly NodeStore _nodes;
     private readonly int _rootIndex;
     private readonly ConcurrentDictionary<string, int> _pathCache = new(StringComparer.OrdinalIgnoreCase);
 
@@ -31,7 +31,7 @@ public sealed class ScannedVolumeTree
         string rootPath,
         string engineUsed,
         bool isElevated,
-        CompactTreeNode[] nodes,
+        NodeStore nodes,
         int rootIndex,
         long skippedReparsePoints,
         long accessDeniedCount,
@@ -49,187 +49,175 @@ public sealed class ScannedVolumeTree
             _pathCache[rootPath.TrimEnd('\\')] = _rootIndex;
     }
 
-    /// <summary>
-    /// Links flat MFT nodes via ParentFileRefNumber -> ParentIndex and propagates
-    /// sizes/counts bottom-up in linear time O(N).
-    /// </summary>
-    public static ScannedVolumeTree BuildFromFlatNodes(
-        string rootPath,
-        string engineUsed,
-        bool isElevated,
-        CompactTreeNode[] nodes,
-        int[] mftRecordToNodeIndex,
-        int rootNodeIndex,
-        long skippedReparse,
-        long accessDeniedCount,
-        long elapsedMs)
-    {
-        // Step 1: Link parent-child relationships
-        for (int i = 0; i < nodes.Length; i++)
-        {
-            if (i == rootNodeIndex) continue;
-
-            ulong pRef = nodes[i].ParentFileRefNumber;
-            int pIdx = pRef < (ulong)mftRecordToNodeIndex.Length ? mftRecordToNodeIndex[pRef] : -1;
-            if (pIdx < 0 || pIdx == i) continue;
-
-            nodes[i].ParentIndex = pIdx;
-            nodes[i].NextSiblingIndex = nodes[pIdx].FirstChildIndex;
-            nodes[pIdx].FirstChildIndex = i;
-        }
-
-        // Step 2: Iterative post-order traversal to aggregate sizes/counts safely without stack overflow
-        PropagateBottomUp(nodes, rootNodeIndex);
-
-        return new ScannedVolumeTree(rootPath, engineUsed, isElevated, nodes, rootNodeIndex, skippedReparse, accessDeniedCount, elapsedMs);
-    }
-
-    /// <summary>
-    /// Builds a ScannedVolumeTree from nodes already linked by ParentIndex (used by Win32 fallback).
-    /// </summary>
     public static ScannedVolumeTree BuildFromLinkedNodes(
-        string rootPath,
-        string engineUsed,
-        bool isElevated,
-        CompactTreeNode[] nodes,
-        int rootNodeIndex,
-        long skippedReparse,
-        long accessDeniedCount,
-        long elapsedMs)
+        string rootPath, string engineUsed, bool isElevated, CompactTreeNode[] nodes, int rootNodeIndex,
+        long skippedReparse, long accessDeniedCount, long elapsedMs)
     {
-        for (int i = 0; i < nodes.Length; i++)
-        {
-            nodes[i].FirstChildIndex = -1;
-            nodes[i].NextSiblingIndex = -1;
-        }
-
-        for (int i = 0; i < nodes.Length; i++)
-        {
-            if (i == rootNodeIndex) continue;
-            int pIdx = nodes[i].ParentIndex;
-            if (pIdx < 0 || pIdx >= nodes.Length || pIdx == i) continue;
-
-            nodes[i].NextSiblingIndex = nodes[pIdx].FirstChildIndex;
-            nodes[pIdx].FirstChildIndex = i;
-        }
-
-        PropagateBottomUp(nodes, rootNodeIndex);
-        return new ScannedVolumeTree(rootPath, engineUsed, isElevated, nodes, rootNodeIndex, skippedReparse, accessDeniedCount, elapsedMs);
+        var store = new NodeStore();
+        store.Append(nodes);
+        return Build(rootPath, engineUsed, isElevated, store, rootNodeIndex, skippedReparse, accessDeniedCount, elapsedMs, default);
     }
 
-    private static void PropagateBottomUp(CompactTreeNode[] nodes, int rootNodeIndex)
+    internal static ScannedVolumeTree Build(
+        string rootPath, string engineUsed, bool isElevated, NodeStore nodes, int rootNodeIndex,
+        long skippedReparse, long accessDeniedCount, long elapsedMs, CancellationToken ct, int[]? recordMap = null)
     {
-        if (rootNodeIndex < 0 || rootNodeIndex >= nodes.Length) return;
-
-        var order = new List<int>(Math.Min(nodes.Length, 250_000));
-        var stack = new Stack<int>(4096);
-        var visited = new bool[nodes.Length];
-
-        stack.Push(rootNodeIndex);
-        visited[rootNodeIndex] = true;
-
-        while (stack.Count > 0)
+        if ((uint)rootNodeIndex >= nodes.Length || !nodes[rootNodeIndex].IsDirectory)
+            throw new IOException("Missing scan root.");
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        for (int i = 0; i < nodes.Length; i++)
         {
-            int cur = stack.Pop();
-            order.Add(cur);
-            int child = nodes[cur].FirstChildIndex;
-            while (child >= 0)
+            ref var node = ref nodes[i];
+            node.FirstChildIndex = node.NextSiblingIndex = -1;
+            node.Flags &= 0xef;
+            node.NameMask = PairMask(node.Name, ushort.MaxValue);
+        }
+        nodes[rootNodeIndex].ParentIndex = -1;
+        for (int i = 0; i < nodes.Length; i++)
+        {
+            if ((i & 8191) == 0) ct.ThrowIfCancellationRequested();
+            if (i == rootNodeIndex) continue;
+            ref var node = ref nodes[i];
+            int p = node.ParentIndex;
+            if (recordMap != null) p = (uint)p < recordMap.Length ? recordMap[p] : -1;
+            node.ParentIndex = p;
+            if ((uint)p >= nodes.Length || p == i || !nodes[p].IsDirectory || nodes[p].IsReparsePoint) continue;
+            node.NextSiblingIndex = nodes[p].FirstChildIndex;
+            nodes[p].FirstChildIndex = i;
+        }
+
+        // Each entry has one parent. A cycle cannot be reachable from a
+        // parentless root. Walk down first-child links and back up via parents,
+        // rolling totals into each parent exactly once on the way out.
+        int cur = rootNodeIndex;
+        int visited = 0;
+        while (true)
+        {
+            if ((visited++ & 8191) == 0) ct.ThrowIfCancellationRequested();
+            nodes[cur].Flags |= 16;
+            if (nodes[cur].FirstChildIndex >= 0)
             {
-                if (!visited[child])
+                cur = nodes[cur].FirstChildIndex;
+                continue;
+            }
+            while (cur != rootNodeIndex)
+            {
+                ref readonly var node = ref nodes[cur];
+                ref var parent = ref nodes[node.ParentIndex];
+                parent.LogicalBytes += node.LogicalBytes;
+                parent.AllocatedBytes += node.AllocatedBytes;
+                parent.FileCount += node.FileCount;
+                parent.DirCount += node.DirCount + (node.IsDirectory ? 1 : 0);
+                if (node.NextSiblingIndex >= 0)
                 {
-                    visited[child] = true;
-                    stack.Push(child);
+                    cur = node.NextSiblingIndex;
+                    break;
                 }
-                child = nodes[child].NextSiblingIndex;
+                cur = node.ParentIndex;
             }
+            if (cur == rootNodeIndex) break;
         }
-
-        // Reverse BFS/DFS order guarantees every child is processed before its parent
-        for (int k = order.Count - 1; k >= 0; k--)
-        {
-            int idx = order[k];
-            int p = nodes[idx].ParentIndex;
-            if (p >= 0 && p < nodes.Length && p != idx)
-            {
-                nodes[p].LogicalBytes += nodes[idx].LogicalBytes;
-                nodes[p].AllocatedBytes += nodes[idx].AllocatedBytes;
-                nodes[p].FileCount += nodes[idx].FileCount;
-                nodes[p].DirCount += nodes[idx].DirCount + (nodes[idx].IsDirectory ? 1 : 0);
-            }
-        }
+        return new ScannedVolumeTree(rootPath, engineUsed, isElevated, nodes, rootNodeIndex,
+            skippedReparse, accessDeniedCount, elapsedMs + timer.ElapsedMilliseconds);
     }
 
     public string ReconstructPath(int nodeId)
     {
-        if (nodeId < 0 || nodeId >= _nodes.Length) return RootPath;
+        if ((uint)nodeId >= _nodes.Length || !_nodes[nodeId].IsReachable)
+            throw new ArgumentOutOfRangeException(nameof(nodeId));
         if (nodeId == _rootIndex) return RootPath;
-
-        var segments = new Stack<string>(16);
-        int cur = nodeId;
-        int guard = 0;
-        while (cur >= 0 && cur != _rootIndex && guard++ < 256)
+        int length = RootPath.TrimEnd('\\').Length;
+        for (int i = nodeId; i != _rootIndex; i = _nodes[i].ParentIndex)
+            length += _nodes[i].Name.Length + 1;
+        return string.Create(length, (tree: this, nodeId), static (dest, state) =>
         {
-            segments.Push(_nodes[cur].Name);
-            cur = _nodes[cur].ParentIndex;
-        }
-
-        string full = RootPath.TrimEnd('\\') + "\\" + string.Join('\\', segments);
-        return full;
+            var tree = state.tree;
+            for (int i = state.nodeId; i != tree._rootIndex; i = tree._nodes[i].ParentIndex)
+            {
+                string name = tree._nodes[i].Name;
+                name.CopyTo(dest[^name.Length..]);
+                dest = dest[..^name.Length];
+                dest[^1] = '\\';
+                dest = dest[..^1];
+            }
+            tree.RootPath.AsSpan().TrimEnd('\\').CopyTo(dest);
+        });
     }
+
+    private StorageNodeDto Describe(int id, long? directSize = null)
+    {
+        ref readonly var n = ref _nodes[id];
+        string path = ReconstructPath(id);
+        var (blocked, reason) = SafetyGuard.InspectProtectionStatus(path);
+        long size = directSize ?? n.AllocatedBytes;
+        long parent = n.ParentIndex >= 0 ? _nodes[n.ParentIndex].AllocatedBytes : TotalAllocatedBytes;
+        return new()
+        {
+            NodeId = id, ParentId = n.ParentIndex, FullPath = path, Name = id == _rootIndex ? RootPath : n.Name,
+            IsDirectory = n.IsDirectory, IsReparsePoint = n.IsReparsePoint,
+            IsProtected = blocked || n.IsReparsePoint || id == _rootIndex,
+            ProtectionReason = n.IsReparsePoint ? "Link or junction" : reason,
+            LogicalBytes = directSize ?? n.LogicalBytes, AllocatedBytes = size,
+            FileCount = n.FileCount, FolderCount = n.DirCount, HasChildren = n.FirstChildIndex >= 0,
+            PercentOfParent = Math.Round(size * 100d / Math.Max(1, parent), 2),
+            PercentOfVolume = Math.Round(size * 100d / Math.Max(1, TotalAllocatedBytes), 2),
+            LastModifiedUnixMs = n.LastModifiedUtcTicks > 0 ? new DateTimeOffset(n.LastModifiedUtcTicks, TimeSpan.Zero).ToUnixTimeMilliseconds() : 0,
+            Extension = n.IsDirectory ? "" : Path.GetExtension(n.Name).ToLowerInvariant()
+        };
+    }
+
+    // Cache one sorted vector of integer IDs for pagination. Even a million siblings
+    // require just 4 MB, and paths/protection badges are built only for the page.
+    private readonly object _pageLock = new();
+    private (int Node, string Sort, bool Desc, int[] Ids)? _page;
 
     public List<StorageNodeDto> GetChildren(int nodeId, string sortBy = "allocated", bool descending = true, int offset = 0, int limit = 200)
     {
-        if (nodeId < 0 || nodeId >= _nodes.Length) return [];
-
-        long parentBytes = Math.Max(1, _nodes[nodeId].AllocatedBytes);
-        long volumeBytes = Math.Max(1, TotalAllocatedBytes);
-        string parentPath = ReconstructPath(nodeId).TrimEnd('\\');
-
-        var list = new List<StorageNodeDto>(64);
-        int child = _nodes[nodeId].FirstChildIndex;
-        while (child >= 0)
+        if ((uint)nodeId >= _nodes.Length || !_nodes[nodeId].IsReachable) return [];
+        sortBy = sortBy.ToLowerInvariant();
+        offset = Math.Max(0, offset);
+        limit = Math.Clamp(limit, 1, 1000);
+        int[] ids;
+        lock (_pageLock)
         {
-            ref readonly var n = ref _nodes[child];
-            string childPath = parentPath + "\\" + n.Name;
-            var (isProtected, protReason) = SafetyGuard.InspectProtectionStatus(childPath);
-
-            list.Add(new StorageNodeDto
+            if (_page is { } page && page.Node == nodeId && page.Sort == sortBy && page.Desc == descending)
+                ids = page.Ids;
+            else
             {
-                NodeId = child,
-                ParentId = nodeId,
-                Name = n.Name,
-                FullPath = childPath,
-                IsDirectory = n.IsDirectory,
-                IsReparsePoint = n.IsReparsePoint,
-                IsProtected = isProtected,
-                ProtectionReason = protReason,
-                LogicalBytes = n.LogicalBytes,
-                AllocatedBytes = n.AllocatedBytes,
-                FileCount = n.FileCount,
-                FolderCount = n.DirCount,
-                PercentOfParent = Math.Round((double)n.AllocatedBytes / parentBytes * 100.0, 2),
-                PercentOfVolume = Math.Round((double)n.AllocatedBytes / volumeBytes * 100.0, 2),
-                LastModifiedUnixMs = n.LastModifiedUtcTicks > 0 ? new DateTimeOffset(n.LastModifiedUtcTicks, TimeSpan.Zero).ToUnixTimeMilliseconds() : 0,
-                Extension = n.IsDirectory ? string.Empty : Path.GetExtension(n.Name).ToLowerInvariant(),
-                HasChildren = n.FirstChildIndex >= 0
-            });
-            child = n.NextSiblingIndex;
+                int count = 0;
+                for (int i = _nodes[nodeId].FirstChildIndex; i >= 0; i = _nodes[i].NextSiblingIndex) count++;
+                ids = new int[count];
+                int pos = 0;
+                for (int i = _nodes[nodeId].FirstChildIndex; i >= 0; i = _nodes[i].NextSiblingIndex) ids[pos++] = i;
+                Array.Sort(ids, Compare);
+                _page = (nodeId, sortBy, descending, ids);
+            }
         }
 
-        IEnumerable<StorageNodeDto> ordered = sortBy.ToLowerInvariant() switch
+        int Compare(int a, int b)
         {
-            "name" => descending ? list.OrderByDescending(x => x.Name, StringComparer.OrdinalIgnoreCase) : list.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase),
-            "files" => descending ? list.OrderByDescending(x => x.FileCount) : list.OrderBy(x => x.FileCount),
-            "modified" => descending ? list.OrderByDescending(x => x.LastModifiedUnixMs) : list.OrderBy(x => x.LastModifiedUnixMs),
-            "logical" => descending ? list.OrderByDescending(x => x.LogicalBytes) : list.OrderBy(x => x.LogicalBytes),
-            _ => descending ? list.OrderByDescending(x => x.AllocatedBytes).ThenByDescending(x => x.LogicalBytes) : list.OrderBy(x => x.AllocatedBytes)
-        };
+            ref readonly var x = ref _nodes[a];
+            ref readonly var y = ref _nodes[b];
+            int order = sortBy switch
+            {
+                "name" => StringComparer.OrdinalIgnoreCase.Compare(x.Name, y.Name),
+                "files" => x.FileCount.CompareTo(y.FileCount),
+                "modified" => x.LastModifiedUtcTicks.CompareTo(y.LastModifiedUtcTicks),
+                "logical" => x.LogicalBytes.CompareTo(y.LogicalBytes),
+                _ => x.AllocatedBytes.CompareTo(y.AllocatedBytes)
+            };
+            if (order == 0 && sortBy == "allocated") order = x.LogicalBytes.CompareTo(y.LogicalBytes);
+            return order == 0 ? a.CompareTo(b) : descending ? -order : order;
+        }
 
-        return ordered.Skip(Math.Max(0, offset)).Take(Math.Clamp(limit, 1, 1000)).ToList();
+        var result = new List<StorageNodeDto>(limit);
+        for (int i = offset; i < ids.Length && result.Count < limit; i++) result.Add(Describe(ids[i]));
+        return result;
     }
 
     public List<StorageNodeDto> GetTopLargestFiles(int limit = 150, string? pathFilter = null, string? extensionFilter = null)
     {
+        limit = Math.Clamp(limit, 1, 1000);
         var pq = new PriorityQueue<int, long>(limit + 1);
         string? extNorm = string.IsNullOrWhiteSpace(extensionFilter) ? null : (extensionFilter.StartsWith('.') ? extensionFilter.ToLowerInvariant() : "." + extensionFilter.ToLowerInvariant());
 
@@ -237,11 +225,12 @@ public sealed class ScannedVolumeTree
         if (!string.IsNullOrWhiteSpace(pathFilter))
         {
             scopeNodeId = FindNodeIdByPath(pathFilter.Trim());
+            if (!scopeNodeId.HasValue && Path.IsPathFullyQualified(pathFilter)) return [];
         }
 
         if (scopeNodeId.HasValue)
         {
-            var stack = new Stack<int>(1024);
+            var stack = new Stack<int>(64);
             stack.Push(scopeNodeId.Value);
             while (stack.Count > 0)
             {
@@ -249,7 +238,17 @@ public sealed class ScannedVolumeTree
                 if (_nodes[idx].IsDirectory)
                 {
                     int c = _nodes[idx].FirstChildIndex;
-                    while (c >= 0) { stack.Push(c); c = _nodes[c].NextSiblingIndex; }
+                    while (c >= 0)
+                    {
+                        ref readonly var child = ref _nodes[c];
+                        if (!child.IsReparsePoint && child.AllocatedBytes > 0)
+                        {
+                            if (child.IsDirectory) stack.Push(c);
+                            else if (extNorm == null || child.Name.EndsWith(extNorm, StringComparison.OrdinalIgnoreCase))
+                                EnqueueTop(pq, c, child.AllocatedBytes, limit);
+                        }
+                        c = child.NextSiblingIndex;
+                    }
                     continue;
                 }
 
@@ -264,7 +263,7 @@ public sealed class ScannedVolumeTree
             bool hasTextFilter = !string.IsNullOrWhiteSpace(pathFilter);
             for (int i = 0; i < _nodes.Length; i++)
             {
-                if (_nodes[i].IsDirectory) continue;
+                if (!_nodes[i].IsReachable || _nodes[i].IsDirectory || _nodes[i].IsReparsePoint) continue;
                 long sz = _nodes[i].AllocatedBytes;
                 if (sz <= 0) continue;
                 if (extNorm != null && !_nodes[i].Name.EndsWith(extNorm, StringComparison.OrdinalIgnoreCase)) continue;
@@ -281,35 +280,7 @@ public sealed class ScannedVolumeTree
         while (pq.Count > 0) indices.Add(pq.Dequeue());
         indices.Reverse();
 
-        long volumeBytes = Math.Max(1, TotalAllocatedBytes);
-        var result = new List<StorageNodeDto>(indices.Count);
-        foreach (int idx in indices)
-        {
-            string fullPath = ReconstructPath(idx);
-            ref readonly var n = ref _nodes[idx];
-            var (isProtected, protReason) = SafetyGuard.InspectProtectionStatus(fullPath);
-            result.Add(new StorageNodeDto
-            {
-                NodeId = idx,
-                ParentId = n.ParentIndex,
-                Name = n.Name,
-                FullPath = fullPath,
-                IsDirectory = false,
-                IsReparsePoint = n.IsReparsePoint,
-                IsProtected = isProtected,
-                ProtectionReason = protReason,
-                LogicalBytes = n.LogicalBytes,
-                AllocatedBytes = n.AllocatedBytes,
-                FileCount = 1,
-                FolderCount = 0,
-                PercentOfParent = 0,
-                PercentOfVolume = Math.Round((double)n.AllocatedBytes / volumeBytes * 100.0, 2),
-                LastModifiedUnixMs = n.LastModifiedUtcTicks > 0 ? new DateTimeOffset(n.LastModifiedUtcTicks, TimeSpan.Zero).ToUnixTimeMilliseconds() : 0,
-                Extension = Path.GetExtension(n.Name).ToLowerInvariant(),
-                HasChildren = false
-            });
-        }
-        return result;
+        return indices.Select(i => Describe(i)).ToList();
     }
 
     /// <summary>
@@ -318,6 +289,7 @@ public sealed class ScannedVolumeTree
     /// </summary>
     public List<StorageNodeDto> GetTopLargestFolders(int limit = 150, string mode = "subtree", string? pathFilter = null, int minDepth = 1)
     {
+        limit = Math.Clamp(limit, 1, 1000);
         bool directMode = mode.Equals("direct", StringComparison.OrdinalIgnoreCase);
         var pq = new PriorityQueue<(int idx, long rankBytes), long>(limit + 1);
 
@@ -400,36 +372,7 @@ public sealed class ScannedVolumeTree
         while (pq.Count > 0) items.Add(pq.Dequeue());
         items.Reverse();
 
-        long volumeBytes = Math.Max(1, TotalAllocatedBytes);
-        var result = new List<StorageNodeDto>(items.Count);
-        foreach (var (idx, rankBytes) in items)
-        {
-            ref readonly var n = ref _nodes[idx];
-            string fullPath = ReconstructPath(idx);
-            var (isProtected, protReason) = SafetyGuard.InspectProtectionStatus(fullPath);
-
-            result.Add(new StorageNodeDto
-            {
-                NodeId = idx,
-                ParentId = n.ParentIndex,
-                Name = n.Name,
-                FullPath = fullPath,
-                IsDirectory = true,
-                IsReparsePoint = n.IsReparsePoint,
-                IsProtected = isProtected,
-                ProtectionReason = protReason,
-                LogicalBytes = directMode ? rankBytes : n.LogicalBytes,
-                AllocatedBytes = directMode ? rankBytes : n.AllocatedBytes,
-                FileCount = n.FileCount,
-                FolderCount = n.DirCount,
-                PercentOfParent = 0,
-                PercentOfVolume = Math.Round((double)rankBytes / volumeBytes * 100.0, 2),
-                LastModifiedUnixMs = n.LastModifiedUtcTicks > 0 ? new DateTimeOffset(n.LastModifiedUtcTicks, TimeSpan.Zero).ToUnixTimeMilliseconds() : 0,
-                Extension = string.Empty,
-                HasChildren = n.FirstChildIndex >= 0
-            });
-        }
-        return result;
+        return items.Select(i => Describe(i.idx, directMode ? i.rankBytes : null)).ToList();
     }
 
     private static void EnqueueTop(PriorityQueue<int, long> pq, int idx, long sz, int limit)
@@ -450,7 +393,7 @@ public sealed class ScannedVolumeTree
     /// (e.g., node_modules, .next, bin) without descending into already matched directories
     /// or allocating per-node lowercase strings.
     /// </summary>
-    public List<(string FullPath, long AllocatedBytes, long FileCount, long LastModifiedUnixMs, string SiblingNamesJoined)> FindDirectoriesByNames(
+    public List<(string FullPath, long AllocatedBytes, long FileCount, long LastModifiedUnixMs, string[] Siblings)> FindDirectoriesByNames(
         HashSet<string> targetNames,
         long minBytes = 1024 * 1024)
     {
@@ -461,7 +404,7 @@ public sealed class ScannedVolumeTree
             ? targetNames
             : new HashSet<string>(targetNames, StringComparer.OrdinalIgnoreCase);
 
-        var directHits = new ConcurrentBag<(string, long, long, long, string)>();
+        var directHits = new ConcurrentBag<(string, long, long, long, string[])>();
         var subtreeRoots = new List<int>(256);
 
         void CollectOrExpand(int parentIdx, int depth)
@@ -506,10 +449,10 @@ public sealed class ScannedVolumeTree
         {
             Parallel.ForEach(
                 subtreeRoots,
-                () => new List<(string, long, long, long, string)>(8),
+                () => new List<(string, long, long, long, string[])>(8),
                 (subRoot, _, localList) =>
                 {
-                    var stack = new Stack<int>(1024);
+                    var stack = new Stack<int>(64);
                     stack.Push(subRoot);
                     while (stack.Count > 0)
                     {
@@ -546,19 +489,19 @@ public sealed class ScannedVolumeTree
 
         return directHits.ToList();
 
-        (string, long, long, long, string) BuildMatchTuple(int parentIdx, int childIdx)
+        (string, long, long, long, string[]) BuildMatchTuple(int parentIdx, int childIdx)
         {
             var sibs = new List<string>(16);
             int s = _nodes[parentIdx].FirstChildIndex;
             while (s >= 0)
             {
-                if (s != childIdx) sibs.Add(_nodes[s].Name);
+                if (!_nodes[s].IsDirectory && !_nodes[s].IsReparsePoint) sibs.Add(_nodes[s].Name);
                 s = _nodes[s].NextSiblingIndex;
             }
             long modMs = _nodes[childIdx].LastModifiedUtcTicks > 0
                 ? new DateTimeOffset(_nodes[childIdx].LastModifiedUtcTicks, TimeSpan.Zero).ToUnixTimeMilliseconds()
                 : 0;
-            return (ReconstructPath(childIdx), _nodes[childIdx].AllocatedBytes, _nodes[childIdx].FileCount, modMs, string.Join('|', sibs));
+            return (ReconstructPath(childIdx), _nodes[childIdx].AllocatedBytes, _nodes[childIdx].FileCount, modMs, sibs.ToArray());
         }
     }
 
@@ -608,50 +551,50 @@ public sealed class ScannedVolumeTree
         return (true, n.AllocatedBytes, n.LogicalBytes, n.FileCount, modMs, n.IsDirectory);
     }
 
-    public List<StorageNodeDto> Search(string query, int limit = 100)
+    // Lossy ASCII bigram filter. Collisions only add work. Non-ASCII names
+    // and queries bypass the filter so ordinal Unicode semantics are preserved.
+    private static ushort PairMask(string name, ushort fallback)
     {
-        if (string.IsNullOrWhiteSpace(query)) return [];
-        var matches = new List<(int idx, long size)>();
-        string q = query.Trim();
+        if (name.Length < 2) return 0;
+        int previous = name[0] | 32;
+        if (previous > 127) return fallback;
+        int mask = 0;
+        for (int i = 1; i < name.Length; i++)
+        {
+            int next = name[i] | 32;
+            if (next > 127) return fallback;
+            mask |= 1 << ((previous * 11 + next) & 15);
+            previous = next;
+        }
+        return (ushort)mask;
+    }
 
+    public List<StorageNodeDto> Search(string query, int limit = 100, long minBytes = 0, int olderDays = 0,
+        string kind = "all", string? fileType = null)
+    {
+        string q = query.Trim();
+        ushort required = PairMask(q, 0);
+        if (q.Length == 0 && minBytes <= 0 && olderDays <= 0 && kind == "all" && fileType == null) return [];
+        limit = Math.Clamp(limit, 1, 500);
+        long cutoff = DateTime.UtcNow.AddDays(-Math.Clamp(olderDays, 0, 36500)).Ticks;
+        var pq = new PriorityQueue<int, long>(limit);
+        long floor = Math.Max(0, minBytes);
         for (int i = 0; i < _nodes.Length; i++)
         {
-            if (_nodes[i].Name.Contains(q, StringComparison.OrdinalIgnoreCase))
-            {
-                matches.Add((i, _nodes[i].AllocatedBytes));
-            }
+            ref readonly var n = ref _nodes[i];
+            if (n.AllocatedBytes < floor || (n.NameMask & required) != required || !n.IsReachable || i == _rootIndex) continue;
+            if (kind == "files" && n.IsDirectory || kind == "folders" && !n.IsDirectory) continue;
+            if (olderDays > 0 && (n.LastModifiedUtcTicks == 0 || n.LastModifiedUtcTicks > cutoff)) continue;
+            if (q.Length > 0 && !n.Name.Contains(q, StringComparison.OrdinalIgnoreCase)) continue;
+            if (fileType != null && (n.IsDirectory || SpaceProfile.Classify(n.Name) != fileType)) continue;
+            EnqueueTop(pq, i, n.AllocatedBytes, limit);
+            if (pq.Count == limit && pq.TryPeek(out _, out long smallest))
+                floor = smallest == long.MaxValue ? smallest : smallest + 1;
         }
-
-        long volumeBytes = Math.Max(1, TotalAllocatedBytes);
-        return matches
-            .OrderByDescending(m => m.size)
-            .Take(Math.Clamp(limit, 1, 500))
-            .Select(m =>
-            {
-                ref readonly var n = ref _nodes[m.idx];
-                string fullPath = ReconstructPath(m.idx);
-                var (isProtected, protReason) = SafetyGuard.InspectProtectionStatus(fullPath);
-                return new StorageNodeDto
-                {
-                    NodeId = m.idx,
-                    ParentId = n.ParentIndex,
-                    Name = n.Name,
-                    FullPath = fullPath,
-                    IsDirectory = n.IsDirectory,
-                    IsReparsePoint = n.IsReparsePoint,
-                    IsProtected = isProtected,
-                    ProtectionReason = protReason,
-                    LogicalBytes = n.LogicalBytes,
-                    AllocatedBytes = n.AllocatedBytes,
-                    FileCount = n.FileCount,
-                    FolderCount = n.DirCount,
-                    PercentOfParent = 0,
-                    PercentOfVolume = Math.Round((double)n.AllocatedBytes / volumeBytes * 100.0, 2),
-                    LastModifiedUnixMs = n.LastModifiedUtcTicks > 0 ? new DateTimeOffset(n.LastModifiedUtcTicks, TimeSpan.Zero).ToUnixTimeMilliseconds() : 0,
-                    Extension = n.IsDirectory ? string.Empty : Path.GetExtension(n.Name).ToLowerInvariant(),
-                    HasChildren = n.FirstChildIndex >= 0
-                };
-            }).ToList();
+        var result = new List<StorageNodeDto>(pq.Count);
+        while (pq.Count > 0) result.Add(Describe(pq.Dequeue()));
+        result.Reverse();
+        return result;
     }
 
     public int? FindNodeIdByPath(string targetPath)
@@ -687,36 +630,16 @@ public sealed class ScannedVolumeTree
             cur = found;
         }
 
-        _pathCache[norm] = cur;
+        if (_pathCache.Count < 2048) _pathCache.TryAdd(norm, cur);
         return cur;
     }
 
     public List<StorageNodeDto> GetBreadcrumb(int nodeId)
     {
-        var trail = new Stack<StorageNodeDto>();
-        int cur = nodeId;
-        int guard = 0;
-        long volumeBytes = Math.Max(1, TotalAllocatedBytes);
-        while (cur >= 0 && guard++ < 128)
-        {
-            ref readonly var n = ref _nodes[cur];
-            trail.Push(new StorageNodeDto
-            {
-                NodeId = cur,
-                ParentId = n.ParentIndex,
-                Name = cur == _rootIndex ? RootPath : n.Name,
-                FullPath = ReconstructPath(cur),
-                IsDirectory = n.IsDirectory,
-                AllocatedBytes = n.AllocatedBytes,
-                LogicalBytes = n.LogicalBytes,
-                FileCount = n.FileCount,
-                FolderCount = n.DirCount,
-                PercentOfVolume = Math.Round((double)n.AllocatedBytes / volumeBytes * 100.0, 2),
-                HasChildren = n.FirstChildIndex >= 0
-            });
-            if (cur == _rootIndex) break;
-            cur = n.ParentIndex;
-        }
-        return trail.ToList();
+        if ((uint)nodeId >= _nodes.Length || !_nodes[nodeId].IsReachable) return [];
+        var trail = new List<StorageNodeDto>();
+        for (int i = nodeId; i >= 0; i = _nodes[i].ParentIndex) trail.Add(Describe(i));
+        trail.Reverse();
+        return trail;
     }
 }

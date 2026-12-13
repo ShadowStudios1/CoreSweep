@@ -4,7 +4,7 @@
         Title="CoreSweep Setup — Shadow Studios"
         Icon="pack://application:,,,/Assets/CoreSweep.ico"
         Width="580"
-        Height="470"
+        Height="505"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterScreen"
         Background="#0B0E14">
@@ -22,10 +22,10 @@
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Text="CoreSweep" FontSize="19" FontWeight="SemiBold" Foreground="#EDF2F7" />
                     <Border Background="#182C26" BorderBrush="#10B981" BorderThickness="1" CornerRadius="5" Padding="6,2" Margin="10,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="v1.0.0" FontSize="10.5" FontWeight="SemiBold" Foreground="#34D399" />
+                        <TextBlock x:Name="VersionText" Text="CoreSweep" FontSize="10.5" FontWeight="SemiBold" Foreground="#34D399" />
                     </Border>
                 </StackPanel>
-                <TextBlock x:Name="SubtitleText" Text="NTFS $MFT Storage Analyzer &amp; Intelligent Cleaner · Shadow Studios" FontSize="12" Foreground="#94A3B8" Margin="0,2,0,0" />
+                <TextBlock x:Name="SubtitleText" Text="Local storage analysis and cleanup · Shadow Studios" FontSize="12" Foreground="#94A3B8" Margin="0,2,0,0" />
             </StackPanel>
         </StackPanel>
 
@@ -45,11 +45,11 @@
 
                 <TextBlock Text="Setup Options" FontSize="12.5" FontWeight="SemiBold" Foreground="#E2E8F0" Margin="0,0,0,6" />
                 <CheckBox x:Name="DesktopShortcutCheck" Content="Create Desktop shortcut" IsChecked="True" Style="{StaticResource DarkCheck}" />
-                <CheckBox x:Name="StartMenuShortcutCheck" Content="Create Start Menu shortcut &amp; register in Windows Apps" IsChecked="True" Style="{StaticResource DarkCheck}" />
+                <CheckBox x:Name="StartMenuShortcutCheck" Content="Create Start Menu shortcut" IsChecked="True" Style="{StaticResource DarkCheck}" />
                 <CheckBox x:Name="LaunchAfterCheck" Content="Launch CoreSweep immediately after installation" IsChecked="True" Style="{StaticResource DarkCheck}" />
 
                 <Border x:Name="RuntimeBanner" Background="#0F1D1B" BorderBrush="#1C3D34" BorderThickness="1" CornerRadius="9" Padding="12,9" Margin="0,14,0,0">
-                    <TextBlock x:Name="RuntimeBannerText" Text="✓ Microsoft Edge WebView2 Runtime ready · Elevated NTFS $MFT access enabled" FontSize="11.5" Foreground="#6EE7B7" TextWrapping="Wrap" />
+                    <TextBlock x:Name="RuntimeBannerText" Text="WebView2 is ready. Run as administrator for direct NTFS scans." FontSize="11.5" Foreground="#6EE7B7" TextWrapping="Wrap" />
                 </Border>
             </StackPanel>
         </Border>

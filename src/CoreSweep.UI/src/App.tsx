@@ -42,7 +42,7 @@ export function App() {
   const [isScanning, setIsScanning] = useState(false);
   const [scanProgress, setScanProgress] = useState<ScanProgressEvent | null>(null);
   const [lastScan, setLastScan] = useState<DriveScanSummary | null>(null);
-  const [explorerRefresh, setExplorerRefresh] = useState(0);
+  const [fileType, setFileType] = useState<string>();
 
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analyzeProgress, setAnalyzeProgress] = useState<AnalysisProgressEvent | null>(null);
@@ -86,39 +86,20 @@ export function App() {
     loadInitial();
     const unsubScan = bridge.onScanProgress((ev) => setScanProgress(ev));
     const unsubAnalyze = bridge.onAnalyzeProgress((ev) => setAnalyzeProgress(ev));
-    const unsubAnalysisUpdated = bridge.onAnalysisUpdated((updated) => {
-      setReport(updated);
-      setSelectedIds((prev) => {
-        const next = new Set(prev);
-        for (const c of updated.candidates) {
-          if (
-            c.id === 'dism-winsxs-cleanup' &&
-            c.defaultSelected &&
-            !c.isExcluded &&
-            !c.isProtected &&
-            c.canDeleteDirectly
-          ) {
-            next.add(c.id);
-          }
-        }
-        return next;
-      });
-    });
     const unsubClean = bridge.onCleanProgress((ev) => setCleanProgress(ev));
     return () => {
       unsubScan();
       unsubAnalyze();
-      unsubAnalysisUpdated();
       unsubClean();
     };
   }, [loadInitial]);
 
-  const runAnalysis = useCallback(async (navigateToCleaner = false) => {
+  const runAnalysis = useCallback(async (systemAudit = false) => {
     setIsAnalyzing(true);
     setAnalyzeProgress({
       analysisId: '',
-      phase: 'Launching Multi-Core Analysis',
-      activeDetail: 'Initializing parallel OS, Registry, and RAM $MFT analyzers...',
+      phase: systemAudit ? 'Checking Windows' : 'Checking cleanup options',
+      activeDetail: systemAudit ? 'Checking installed apps and system services' : 'Matching folders and file metadata',
       completedStages: 0,
       totalStages: 5,
       percentComplete: 10,
@@ -129,18 +110,10 @@ export function App() {
       isComplete: false,
       stages: [],
     });
-    if (navigateToCleaner) setView('cleaner');
     try {
-      const rep = await bridge.analyze();
+      const rep = await bridge.analyze(systemAudit);
       setReport(rep);
-      setSelectedIds(
-        new Set(
-          rep.candidates
-            .filter((c) => c.defaultSelected && !c.isExcluded && !c.isProtected && c.canDeleteDirectly)
-            .map((c) => c.id)
-        )
-      );
-      if (navigateToCleaner) setView('cleaner');
+      setSelectedIds(new Set());
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Analysis failed');
     } finally {
@@ -148,12 +121,18 @@ export function App() {
     }
   }, [showToast]);
 
-  const handleStartScan = async (path: string, preferMft: boolean) => {
+  const handleStartScan = async (path: string, preferMft: boolean, followUp: RemediationGuide[] = []) => {
+    setView('drives');
+    setReport(null);
+    setLastScan(null);
+    setFileType(undefined);
+    setExtraGuides(followUp);
+    setSelectedIds(new Set());
     setIsScanning(true);
     setScanProgress({
       scanId: '',
       driveRoot: path,
-      engine: preferMft ? 'NTFS MFT' : 'Win32 Parallel',
+      engine: preferMft ? 'NTFS MFT' : 'Parallel folders',
       phase: 'Starting Volume Scan...',
       recordsProcessed: 0,
       totalEstimatedRecords: 0,
@@ -167,10 +146,7 @@ export function App() {
     try {
       const summary = await bridge.scanDrive(path, preferMft);
       setLastScan(summary);
-      setExplorerRefresh((x) => x + 1);
-      // Show Storage Tree first and foremost after deep scan completes!
-      setView('explorer');
-      // Kick off intelligent system-aware analysis immediately so suggestions populate seamlessly
+      void bridge.getStatus().then(setStatus).catch(() => {});
       void runAnalysis(false);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Scan cancelled or failed');
@@ -270,7 +246,7 @@ export function App() {
 
   const handleRequestDeleteNode = (node: StorageNodeDto) => {
     setCustomDeleteNode(node);
-    setPendingPermanent(true);
+    setPendingPermanent(node.fullPath.length >= 245 || /\\Temp$/i.test(node.fullPath));
     setCleanResult(null);
     setCleanProgress(null);
     setModalPhase('confirm');
@@ -285,24 +261,19 @@ export function App() {
         : await bridge.executeClean(Array.from(selectedIds), pendingPermanent);
 
       setCleanResult(res);
-      if (res.followUpGuides.length > 0) {
-        setExtraGuides((prev) => [...res.followUpGuides, ...prev]);
-      }
       setModalPhase('done');
-
-      // Refresh drive stats, audit log, and re-scan/re-analyze cleanly
-      const [st, logs] = await Promise.all([bridge.getStatus(), bridge.getAuditLog()]);
-      setStatus(st);
-      setAuditLogs(logs);
-      if (lastScan) {
-        const refreshed = await bridge.scanDrive(lastScan.rootPath, lastScan.engineUsed === 'NTFS MFT');
-        setLastScan(refreshed);
-        setExplorerRefresh((x) => x + 1);
-        await runAnalysis(false);
+      setSelectedIds(new Set());
+      void loadInitial();
+      if (lastScan && (res.deletedFileCount > 0 || res.succeededItemCount > 0)) {
+        void handleStartScan(lastScan.rootPath, lastScan.engineUsed === 'NTFS MFT', res.followUpGuides);
+      } else {
+        setExtraGuides(res.followUpGuides);
+        if (lastScan) void runAnalysis(false);
       }
     } catch (err) {
       setModalOpen(false);
       showToast(err instanceof Error ? err.message : 'Cleanup failed');
+      if (lastScan) void runAnalysis(false);
     }
   };
 
@@ -341,10 +312,11 @@ export function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="h-dvh w-full flex bg-[#0b0e14] text-[#edf2f7] overflow-hidden">
+      <div inert={modalOpen} className="h-dvh w-full flex bg-[#0b0e14] text-[#edf2f7] overflow-hidden">
         <Sidebar
           activeView={view}
-          onNavigate={setView}
+          onNavigate={(next) => { setFileType(undefined); setView(next); }}
+          version={status?.appVersion}
           isElevated={status?.isElevated ?? false}
           hasScan={Boolean(lastScan)}
           reclaimableBytes={report?.totalReclaimableBytes ?? 0}
@@ -359,7 +331,8 @@ export function App() {
             </div>
           )}
 
-          {!hostError && view === 'drives' && (
+          {!hostError && !status && <div className="cs-skeleton m-8 rounded-xl h-48" />}
+          {status && !hostError && view === 'drives' && (
             <DriveOverview
               drives={status?.drives ?? []}
               isElevated={status?.isElevated ?? false}
@@ -368,8 +341,9 @@ export function App() {
               lastScan={lastScan}
               onStartScan={handleStartScan}
               onCancelScan={handleCancelScan}
-              onOpenExplorer={() => setView('explorer')}
-              onRunAnalyze={() => runAnalysis(true)}
+              onOpenExplorer={(type) => { setFileType(type); setView('explorer'); }}
+              onReview={() => setView('cleaner')}
+              report={report}
               isAnalyzing={isAnalyzing}
             />
           )}
@@ -380,7 +354,7 @@ export function App() {
               onExcludePath={(p, note) => handleAddExclusion(p, 'PathPrefix', note)}
               onRequestDeletePath={handleRequestDeleteNode}
               onOpenFolder={(p) => handleExecuteRemediation('OpenFolder', p)}
-              refreshToken={explorerRefresh}
+              initialType={fileType}
             />
           )}
 
@@ -393,7 +367,10 @@ export function App() {
               onToggleSelect={handleToggleSelect}
               onSelectPreset={handleSelectPreset}
               onExcludeCandidate={handleExcludeCandidate}
-              onRunAnalyze={() => runAnalysis(false)}
+              onRunAnalyze={runAnalysis}
+              onPlan={(ids) => setSelectedIds(new Set(ids))}
+              canAudit={Boolean(status?.drives.some(d => d.isSystemDrive && d.rootPath.toLowerCase() === lastScan?.rootPath.toLowerCase()))}
+              onInspect={(path) => handleExecuteRemediation('OpenFolder', path)}
               onStartClean={handleStartClean}
               onOpenGuides={() => setView('remediation')}
             />
@@ -415,12 +392,17 @@ export function App() {
           {!hostError && view === 'audit' && <AuditHistory entries={auditLogs} />}
         </main>
 
+      </div>
         <CleanModal
           open={modalOpen}
           phase={modalPhase}
           itemCount={customDeleteNode ? 1 : selectedIds.size}
           estimatedBytes={selectedEstimatedBytes}
           permanentDelete={pendingPermanent}
+          onChangePermanent={setPendingPermanent}
+          canRecycle={customDeleteNode ? customDeleteNode.fullPath.length < 245 && !/\\Temp$/i.test(customDeleteNode.fullPath)
+            : report?.candidates.every(c => !selectedIds.has(c.id) || c.canRecycle) ?? false}
+          targets={customDeleteNode ? [] : report?.candidates.filter(c => selectedIds.has(c.id)).map(c => c.path) ?? []}
           customLabel={customDeleteNode ? customDeleteNode.fullPath : undefined}
           progress={cleanProgress}
           result={cleanResult}
@@ -437,13 +419,12 @@ export function App() {
               animate={{ opacity: 1, transform: 'translateY(0px)' }}
               exit={{ opacity: 0, transform: 'translateY(8px)' }}
               transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
-              className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-[#171d2a] border border-slate-200/[0.14] text-[12px] text-[#edf2f7] shadow-xl max-w-[420px] truncate"
+              role="status" className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-[#171d2a] border border-slate-200/[0.14] text-[12px] text-[#edf2f7] shadow-xl max-w-[420px] truncate"
             >
               {toast}
             </motion.div>
           )}
         </AnimatePresence>
-      </div>
     </MotionConfig>
   );
 }

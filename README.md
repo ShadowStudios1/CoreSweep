@@ -1,76 +1,114 @@
 <p align="center">
-  <img src="src/CoreSweep.UI/public/coresweep-icon.png" width="96" height="96" alt="CoreSweep logo" />
+  <img src="src/CoreSweep.UI/public/coresweep-icon.png" width="88" height="88" alt="CoreSweep" />
 </p>
 
-# CoreSweep
+<h1 align="center">CoreSweep</h1>
+<p align="center"><strong>Find large files, compare possible copies and plan a cleanup on Windows.</strong></p>
+<p align="center">
+  <a href="#install-or-update">Install or update</a> &nbsp;·&nbsp;
+  <a href="#take-a-tour">Screenshots</a> &nbsp;·&nbsp;
+  <a href="#performance">Benchmarks</a> &nbsp;·&nbsp;
+  <a href="#build-from-source">Build</a> &nbsp;·&nbsp;
+  <a href="LICENSE">MIT license</a>
+</p>
 
-**Open-source NTFS `$MFT`-powered deep storage explorer & system-aware Windows cleaner.**
+![CoreSweep overview showing file types, age bands, cleanup estimates and possible copies](docs/images/overview.png)
 
-CoreSweep scans an entire NTFS SSD in seconds by reading the Master File Table (`$MFT`) directly via elevated Win32 volume handles—giving you an instant full-drive storage tree first, followed by intelligent, system-aware cleanup recommendations protected by a 4-layer safety guard.
+CoreSweep 2.0 builds a local index of a drive or folder. Search, charts and cleanup suggestions share that index. Start with a project, explore an entire disk or work backward from a space target.
 
----
+## Install or update
 
-## Key Capabilities
+**Windows 10 or 11, x64** · The self-contained build includes .NET. The interface uses the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
-- **NTFS `$MFT` Direct Scanner (with Parallel Win32 Fallback):**
-  - Parses raw `$MFT` binary records in 8 MB sequential chunks using `ArrayPool<byte>` and compact flat arrays—scanning 1M+ records dramatically faster than Windows File Explorer.
-  - Handles compressed/sparse files, extension records (`$ATTRIBUTE_LIST`), OneDrive Files On-Demand cloud placeholders (`0 B` allocated on disk), and NTFS junctions/reparse points safely without double-counting.
-  - Falls back seamlessly to a multi-threaded Win32 `FindFirstFileExW` (`FIND_FIRST_EX_LARGE_FETCH`) scanner on FAT32/exFAT/ReFS, targeted folders, or non-admin runs.
-- **Full Storage Tree, Proportional Treemap, Largest Files & Largest Folders:**
-  - Interactive top-consumer treemap blocks for 1-click drill-down, breadcrumb navigation, sortable directory tree, instant search across 1M+ nodes, Top Largest Files inspector, and Top Largest Folders/Subfolders inspector (switchable between **Subfolder Total Size** and **Direct Self-Held Files**).
-- **Instant Multi-Core System-Aware Cleanup (Zero Redundant Disk Crawls):**
-  - Reuses the in-memory `$MFT` tree across all CPU cores with live animated progress telemetry, native `msi.dll` P/Invoke checks, RAM-backed Browser `IndexedDB` checks, Registry & Store AppX cross-checks, and non-blocking background DISM `WinSxS` servicing analysis.
-  - **Windows Installer COM Orphan Detector:** Queries `WindowsInstaller.Installer` (`ProductsEx` / `PatchesEx`) to detect genuinely unreferenced `.msi`/`.msp` files in `C:\Windows\Installer`.
-  - **Reboot-Safe Windows Update Awareness:** Checks `RebootRequired` / `RebootPending` flags and automatically blocks/defers update staging cleanup until Windows finishes restarting.
-  - **Live DISM & VSS Probes:** Inspects reclaimable `WinSxS` packages (`DISM /AnalyzeComponentStore`) and Shadow Copy usage (`vssadmin`).
-  - **Registry & Game Cross-Checking:** Verifies uninstalled apps, IDEs, emulators, and GPU Streamline game caches against Registry Uninstall keys, Store AppX packages, Steam (`libraryfolders.vdf`), and Epic manifests.
-  - **Manifest-Verified Dev Artifacts:** Only flags `node_modules`, `.next`, `bin`, `obj`, `target`, `dist`, or `.venv` when paired with real project manifests (`package.json`, `*.csproj`, `Cargo.toml`, `pyvenv.cfg`), plus deduplicates superseded VS Code extensions and broken `.pkg-*` global npm temp folders.
-- **4-Layer Safety Guard & Guided Manual Remediation:**
-  - Hard-blocks immutable Windows OS folders (`System32`, `WinSxS` direct file writes, `hiberfil.sys`, `pagefile.sys`, junctions), active browser profiles, personal media libraries, game saves, and persistent user exclusions.
-  - Only when an item genuinely **cannot** be removed safely/directly (e.g., active browser single-site `IndexedDB` bloat, pending reboot locks, or TrustedInstaller locks), CoreSweep provides a step-by-step **Guided Fixes** panel with direct Windows Settings / Disk Cleanup / Explorer buttons.
+- **Install** by running `CoreSweep-Setup.exe` from a trusted build. Setup requests administrator access for the machine-wide installation.
+- **Update or repair** by closing CoreSweep and running the new setup from outside the installation folder. Setup detects an existing installation, stages files and keeps backups during replacement. Exclusions and cleanup history stay in your profile. Updates are manual.
+- **Run portable** by keeping the entire `publish\win-x64` directory together and opening `CoreSweep.exe`.
+- **Choose your access level.** Standard access uses parallel folder reads. Right-click CoreSweep and choose **Run as administrator** for direct NTFS metadata scans of whole drives. Unsupported layouts fall back to folder reads.
 
----
+The [releases page](https://github.com/ShadowStudios1/CoreSweep/releases) lists published versions. You can also [build locally](#build-from-source). When a checksum is provided, compare it with `Get-FileHash .\CoreSweep-Setup.exe -Algorithm SHA256`.
 
-## Architecture
+## Take a tour
 
-```text
-CoreSweep/
-├── src/
-│   ├── CoreSweep.Core/       # .NET 10 engine: NTFS $MFT reader, Win32 fallback, SafetyGuard, parallel Analyzer, CleanupEngine
-│   ├── CoreSweep.App/        # WPF + WebView2 elevated host (DWM dark frame + zero-port virtual host + JSON-RPC bridge)
-│   ├── CoreSweep.Setup/      # Dark-obsidian GUI installer & uninstaller (creates CoreSweep-Setup.exe)
-│   └── CoreSweep.UI/         # React 19 + TypeScript + Tailwind v4 + Motion + Phosphor Icons frontend
-├── tests/
-│   └── CoreSweep.Tests/      # xUnit safety, MFT data-run decoder, analyzer, and deletion tests
-└── scripts/
-    └── build.ps1             # Builds UI, runs tests, cleans stale builds, and builds app or CoreSweep-Setup.exe
-```
+### Scan once, explore in memory
 
----
+Choose a drive or browse to a folder. The overview groups file sizes by type and time since last modification. Select a type to jump into filtered results. A file’s last write time can be very different from the last time you used it.
 
-## Building from Source
+![Explorer showing a proportional storage chart, file counts and actions for the sample Studio folder](docs/images/explorer.png)
 
-### Prerequisites
-- Windows 10 / 11 (x64)
-- [.NET 10 SDK](https://dotnet.microsoft.com/)
-- [Node.js 20+](https://nodejs.org/)
-- Microsoft Edge WebView2 Runtime (built into Windows 11)
+- Search while typing. Combine a partial name with a minimum size, file type, age or folder filter.
+- Rank folders by their entire subtree or by files stored directly inside each folder.
+- Inspect possible copies, unfinished downloads and older archives. **Compare contents** reads the two selected local files in 64 KiB blocks and stops at the first difference. Neither file is selected for removal.
 
-### Build & Launch
+### Start with a space target
+
+Enter a size in GB and select **Suggest a plan**. CoreSweep considers recommended items first, then rebuildable outputs. Within each group it favors older items and looks for a smaller final item that closes the gap. Inspect the reasons and change the selection before confirming.
+
+![Cleanup showing a one-gigabyte target, four selected build outputs and the review button](docs/images/cleanup.png)
+
+| Signal | How CoreSweep uses it |
+| --- | --- |
+| Project folder and matching manifest | Suggests build outputs and dependencies for review. Check for custom files before rebuilding. |
+| Similar name and equal logical length | Offers an optional byte comparison among the largest 2,048 files, with an 8 MiB minimum. |
+| Partial download unchanged for 14 days | Suggests checking whether the transfer can resume. |
+| Archive or disk image of at least 100 MiB unchanged for 180 days | Surfaces a short list for manual inspection. |
+| Installed apps and Windows servicing state | Optional **Windows audit** on the system drive adds platform checks. Elevated audits can run MSI, DISM and shadow copy checks. |
+
+The screenshots show the desktop app scanning temporary sample files. The [smoke test](tests/CoreSweep.Smoke/Program.cs) recreates this collection and captures the interface with WebView2.
+
+> [!IMPORTANT]
+> A scan never deletes anything. Cleanup starts with an empty selection. Review the paths, especially project outputs and application data. Eligible selections default to the Recycle Bin. Some operations require permanent deletion, which cannot be undone. The confirmation dialog shows the method before execution.
+
+### Privacy and limits
+
+The regular scan reads local metadata without starting Storage Sense, Windows Search, Disk Cleanup, DISM or VSS commands. CoreSweep needs no account, indexing service or remote API. The optional Windows audit checks additional local state. Exclusions and recent cleanup history live under `%APPDATA%\CoreSweep`. WebView2 stores its profile under `%LOCALAPPDATA%\CoreSweep`.
+
+The index is a snapshot. Refresh it after external changes. Inaccessible folders, cloud placeholders, hard links, sparse files and filesystem overhead can make size estimates differ from free-space changes. The folder scanner generally uses file length for ordinary files. Recycling usually frees space only after the bin is emptied. See the [safety policy](SECURITY.md).
+
+## Performance
+
+One Windows x64 development machine, Release builds, median of seven warm runs. The baseline was commit `557ab7f`. Allocations are managed bytes per operation, separate from retained memory and the WebView2 process.
+
+| Workload | Before | 2.0 | Managed allocations before → after |
+| --- | ---: | ---: | ---: |
+| Real folder, 13,407 files and 437 directories | 78.57 ms | 39.64 ms | 21.60 MB → 2.28 MB |
+| Search `asset` in 1 million synthetic names, return 100 | 70.24 ms | 5.84 ms | 61.75 MB → 32 KB |
+| Search for one matching name | 26.65 ms | 10.43 ms | 2.57 KB → 2.03 KB |
+| Open 100 rows among 100,000 siblings, fresh sort | 216.20 ms | 62.12 ms | 164.90 MB → 431 KB |
+| Repeat the same page with cached ordering | 216.20 ms | 0.05 ms | 164.90 MB → 30 KB |
+
+In a separate read-only system-drive run, standard access indexed **1,005,244 files and 180,542 folders in 22.9 seconds**. Default analysis took **67 ms**. The benchmark process retained about **139 MiB** of managed memory after collection. Disk, file layout, permissions, cache state and hardware affect results. This drive run used the folder engine. Elevated NTFS performance was not measured.
+
+<details>
+<summary><strong>How the index works</strong></summary>
+
+1. [Direct NTFS reads](src/CoreSweep.Core/Scanning/NtfsMftScanner.cs) parse MFT records in pooled chunks. [Parallel folder reads](src/CoreSweep.Core/Scanning/FastWin32Scanner.cs) use buffered directory enumeration and publish small batches.
+2. [Fixed-size pages](src/CoreSweep.Core/Scanning/NodeStore.cs) keep integer node IDs stable as the collection grows. The node struct occupies 56 bytes on x64, down from 80, excluding name storage. Workers reuse repeated names with bounded caches.
+3. [The tree](src/CoreSweep.Core/Scanning/ScannedVolumeTree.cs) rolls up totals by walking parent and sibling links. A 16-bit name filter rejects impossible character pairs before exact substring matching. A bounded heap keeps only the largest matches. Folder sorting caches one vector of IDs and formats just the requested rows.
+4. [The storage profile](src/CoreSweep.Core/Scanning/SpaceProfile.cs) derives both charts and review leads in one pass. [Cleanup analysis](src/CoreSweep.Core/Analysis/IntelligentAnalyzer.cs) checks the same tree for relevant paths and project manifests.
+5. The WPF host serves a bundled React interface through a local WebView2 mapping. It opens no HTTP listener.
+
+</details>
+
+## Build from source
+
+Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), [Node.js](https://nodejs.org/) with npm and WebView2. Node 22 was used for this build. Run from the repository root in PowerShell.
 
 ```powershell
-# Build UI, run all unit tests, and build CoreSweep.exe
-./scripts/build.ps1
+# Build and launch the desktop app
+.\scripts\build.ps1 -Run
 
-# Or build the standalone GUI Windows Installer (release/CoreSweep-Setup.exe)
-./scripts/build.ps1 -Installer
+# Build the portable app and standalone installer, then verify the payload
+.\scripts\build.ps1 -Installer
 
-# Or build and launch immediately (prompts for UAC Administrator elevation)
-./scripts/build.ps1 -Run
+# Also run the WebView2 interaction test and regenerate the screenshots
+.\scripts\build.ps1 -Installer -Smoke
+
+# Run unit tests and the reproducible benchmarks
+dotnet test CoreSweep.slnx -c Release
+dotnet run -c Release --project tests\CoreSweep.Bench
+dotnet run -c Release --project tests\CoreSweep.Bench -- --profile "C:\Projects"
 ```
 
----
+The installer build writes `release\CoreSweep-Setup.exe`, `release\SHA256SUMS.txt` and `publish\win-x64\CoreSweep.exe`. Before replacing the previous installer, the [package check](tests/CoreSweep.PackageCheck/Program.cs) applies the embedded payload over a simulated earlier installation and compares the extracted files with the portable build. It leaves Windows registration and shortcuts untouched. Generated binaries stay out of Git.
 
-## License
-
-MIT — see [LICENSE](LICENSE).
+[Contributing](CONTRIBUTING.md) · [Report a safety issue](SECURITY.md) · [MIT license](LICENSE) · Shadow Studios
