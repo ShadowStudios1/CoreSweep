@@ -33,6 +33,21 @@ public static class RemediationExecutor
                     Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
                     return (true, $"Launched {target}");
 
+                case "OpenContainingFolder":
+                    if (!Path.IsPathFullyQualified(target) || target.StartsWith(@"\\"))
+                        return (false, "This saved location is unavailable in File Explorer.");
+                    var item = Path.TrimEndingDirectorySeparator(Path.GetFullPath(target));
+                    var parent = Path.GetDirectoryName(item);
+                    if (parent == null || !Directory.Exists(parent))
+                        return (false, "The containing folder is unavailable. Reconnect the drive or run a new scan.");
+                    if (File.Exists(item) || Directory.Exists(item))
+                    {
+                        Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{item}\"") { UseShellExecute = true });
+                        return (true, "Showing the saved item in File Explorer.");
+                    }
+                    Process.Start(new ProcessStartInfo("explorer.exe", $"\"{parent}\"") { UseShellExecute = true });
+                    return (true, "Opened the containing folder. The saved item may have moved.");
+
                 case "OpenFolder":
                     if (string.IsNullOrWhiteSpace(target))
                         return (false, "Invalid folder path.");

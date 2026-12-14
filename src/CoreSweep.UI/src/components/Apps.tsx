@@ -162,14 +162,14 @@ export function Apps({ onChanged,canUninstall }: { onChanged: () => void; canUni
   const logos = useLogos(visible.slice(0,limit).map(row=>row.app.id));
   return <section className="page apps-page appear" aria-busy={!!busy}>
     <header className="row page-head">
-      <div><h1>Apps</h1><p>Review desktop apps, uninstall them and check for leftover files.</p></div>
+      <div><h1>Apps</h1><p>See which apps take up space, remove apps you no longer use, and find files they left behind.</p></div>
       <div className="actions">
       {queue.length > 0 && <button className="action primary" disabled={!next || !!busy || !!review} onClick={() => next && setConfirm(next)}>Review queue ({queue.length})</button>}
       <button className="action" title="Move or uninstall eligible apps in Windows" onClick={() => void bridge.tool('installedSettings').catch(e => setError(String(e)))}>Store apps &amp; move</button>
       <button className="action" disabled={!!busy} onClick={refresh}><ArrowClockwise />Refresh</button></div>
     </header>
     {canUninstall && <section className="self-removal row">
-      <div className="actions"><img src="./coresweep-icon.png" width={30} height={30} alt=""/><div><b>CoreSweep</b><p>Choose whether to keep snapshots, settings and history.</p></div></div>
+      <div className="actions"><img src="./coresweep-icon.png" width={30} height={30} alt=""/><div><b>CoreSweep</b><p>Remove CoreSweep and choose which saved data to keep.</p></div></div>
       <button className="action" disabled={!!busy || !!review} onClick={()=>void run('Opening uninstall options…',async()=>{
         if (!await bridge.tool<boolean>('openUninstaller')) throw new Error('Could not open the uninstaller.');
       })}>Uninstall CoreSweep…</button>
@@ -180,7 +180,7 @@ export function Apps({ onChanged,canUninstall }: { onChanged: () => void; canUni
 
     {review && <section className="panel app-follow appear">
       <div className="row">
-        <h2>{review.folders ? 'Leftover review' : 'Finish uninstalling'} · {review.app.name}</h2>
+        <h2>{review.folders ? 'Files left behind' : 'Finish uninstalling'} · {review.app.name}</h2>
         <button className="text-link" disabled={!!busy} onClick={() => void run('Closing review…', async () => {
           await bridge.dismissReview();
           setData({ ...data, review: null });

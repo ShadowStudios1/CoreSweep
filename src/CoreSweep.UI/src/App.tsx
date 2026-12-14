@@ -183,12 +183,14 @@ export function App() {
     try {
       const next = await bridge.addExclusion(pattern, matchType, note);
       setExclusions(next);
-      showToast(`Added exclusion rule for ${pattern}`);
+      showToast("Added to files and folders to keep.");
       if (report) {
         await runAnalysis(false);
       }
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to add exclusion');
+      return true;
+    } catch {
+      showToast("Couldn’t save this protection. Try again.");
+      return false;
     }
   };
 
@@ -196,7 +198,7 @@ export function App() {
     try {
       const next = await bridge.removeExclusion(id);
       setExclusions(next);
-      showToast('Exclusion removed');
+      showToast('Custom protection removed.');
       if (report) await runAnalysis(false);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to remove exclusion');
@@ -207,7 +209,7 @@ export function App() {
     try {
       const next = await bridge.updateShields(shields);
       setExclusions(next);
-      showToast('Protection shields updated');
+      showToast('Protection settings saved.');
       if (report) await runAnalysis(false);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to update shields');
@@ -333,10 +335,18 @@ export function App() {
   return (
     <MotionConfig reducedMotion={reduced ? 'always' : 'user'}>
       <div inert={modalOpen} className="h-dvh w-full flex bg-[#0b0e14] text-[#edf2f7] overflow-hidden">
+        <a className="skip-content" href="#main-content" onClick={event => {
+          event.preventDefault();
+          document.getElementById('main-content')?.focus();
+        }}>Skip to page content</a>
         <Sidebar
           reduced={reduced} toggleMotion={() => setReduced(!reduced)}
           activeView={view}
-          onNavigate={(next) => { setFileType(undefined); setView(next); }}
+          onNavigate={(next) => {
+            setFileType(undefined);
+            setView(next);
+            requestAnimationFrame(() => document.getElementById('main-content')?.focus());
+          }}
           version={status?.appVersion}
           isElevated={status?.isElevated ?? false}
           hasScan={Boolean(lastScan)}
@@ -345,10 +355,11 @@ export function App() {
           exclusionCount={exclusions.rules.length}
         />
 
-        <main className="flex-1 min-w-0 h-full overflow-hidden relative">
+        <main id="main-content" tabIndex={-1} aria-label="Current page" className="flex-1 min-w-0 h-full overflow-hidden relative">
           {hostError && (
             <div className="m-6 rounded-xl bg-rose-500/12 border border-rose-500/30 p-4 text-[13px] text-rose-200">
-              {hostError} — Launch via <span className="font-mono-num">CoreSweep.exe</span> for full native NTFS scanning.
+              Open CoreSweep from your Start menu or double-click CoreSweep.exe.
+              <details><summary>Error details</summary><p>{hostError}</p></details>
             </div>
           )}
 

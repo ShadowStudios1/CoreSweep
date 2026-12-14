@@ -25,31 +25,31 @@
                         <TextBlock x:Name="VersionText" Text="CoreSweep" FontSize="10.5" FontWeight="SemiBold" Foreground="#34D399" />
                     </Border>
                 </StackPanel>
-                <TextBlock x:Name="SubtitleText" Text="Local storage analysis and cleanup · Shadow Studios" FontSize="12" Foreground="#94A3B8" Margin="0,2,0,0" />
+                <TextBlock x:Name="SubtitleText" Text="Find and free up space on this PC" FontSize="12" Foreground="#94A3B8" Margin="0,2,0,0" />
             </StackPanel>
         </StackPanel>
 
         <!-- INSTALL OPTIONS PANEL -->
         <Border x:Name="ConfigurePanel" Grid.Row="1" Background="#111620" BorderBrush="#1F293D" BorderThickness="1" CornerRadius="14" Padding="20">
             <StackPanel>
-                <TextBlock Text="Installation Directory" FontSize="12.5" FontWeight="SemiBold" Foreground="#E2E8F0" Margin="0,0,0,8" />
+                <TextBlock Text="Where to install CoreSweep" FontSize="12.5" FontWeight="SemiBold" Foreground="#E2E8F0" Margin="0,0,0,8" />
                 <Grid Margin="0,0,0,16">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBox x:Name="InstallPathBox" Grid.Column="0" Height="38" VerticalContentAlignment="Center" Padding="11,0"
+                    <TextBox x:Name="InstallPathBox" AutomationProperties.Name="Where to install CoreSweep" Grid.Column="0" Height="38" VerticalContentAlignment="Center" Padding="11,0"
                              Background="#0B0E14" Foreground="#EDF2F7" CaretBrush="#10B981" BorderBrush="#28344B" BorderThickness="1" FontSize="12.5" />
                     <Button x:Name="BrowseBtn" Grid.Column="1" Content="Browse..." Style="{StaticResource SecondaryBtn}" Margin="8,0,0,0" Click="OnBrowseClick" />
                 </Grid>
 
-                <TextBlock Text="Setup Options" FontSize="12.5" FontWeight="SemiBold" Foreground="#E2E8F0" Margin="0,0,0,6" />
-                <CheckBox x:Name="DesktopShortcutCheck" Content="Create Desktop shortcut" IsChecked="True" Style="{StaticResource DarkCheck}" />
-                <CheckBox x:Name="StartMenuShortcutCheck" Content="Create Start Menu shortcut" IsChecked="True" Style="{StaticResource DarkCheck}" />
-                <CheckBox x:Name="LaunchAfterCheck" Content="Launch CoreSweep immediately after installation" IsChecked="True" Style="{StaticResource DarkCheck}" />
+                <TextBlock Text="After installation" FontSize="12.5" FontWeight="SemiBold" Foreground="#E2E8F0" Margin="0,0,0,6" />
+                <CheckBox x:Name="DesktopShortcutCheck" Content="Add a desktop shortcut" IsChecked="True" Style="{StaticResource DarkCheck}" />
+                <CheckBox x:Name="StartMenuShortcutCheck" Content="Show CoreSweep in the Start menu" IsChecked="True" Style="{StaticResource DarkCheck}" />
+                <CheckBox x:Name="LaunchAfterCheck" Content="Open CoreSweep when setup finishes" IsChecked="True" Style="{StaticResource DarkCheck}" />
 
                 <Border x:Name="RuntimeBanner" Background="#0F1D1B" BorderBrush="#1C3D34" BorderThickness="1" CornerRadius="9" Padding="12,9" Margin="0,14,0,0">
-                    <TextBlock x:Name="RuntimeBannerText" Text="WebView2 is ready. CoreSweep requests administrator access at launch." FontSize="11.5" Foreground="#6EE7B7" TextWrapping="Wrap" />
+                    <TextBlock x:Name="RuntimeBannerText" Text="Windows may ask for permission when you open CoreSweep." FontSize="11.5" Foreground="#6EE7B7" TextWrapping="Wrap" />
                 </Border>
             </StackPanel>
         </Border>
@@ -60,13 +60,13 @@
                 <StackPanel>
                     <TextBlock Text="Uninstall CoreSweep" FontSize="19" FontWeight="SemiBold" Foreground="#EDF2F7" />
                     <TextBlock x:Name="UninstallPathDesc" FontSize="12.5" Foreground="#B4BDCA" TextWrapping="Wrap" Margin="0,8,0,16" />
-                    <TextBlock Text="Also permanently delete" FontSize="14" Foreground="#EDF2F7" FontWeight="SemiBold" />
-                    <CheckBox x:Name="RemoveSnapshots" Content="Saved snapshots and searchable file index" IsChecked="False" Style="{StaticResource DarkCheck}" />
-                    <CheckBox x:Name="RemovePreferences" Content="Settings, exclusions, appearance and CoreSweep’s web data" IsChecked="False" Style="{StaticResource DarkCheck}" />
-                    <CheckBox x:Name="RemoveHistory" Content="Cleanup history, background scans and activity records" IsChecked="False" Style="{StaticResource DarkCheck}" />
-                    <CheckBox x:Name="RemoveDownloads" Content="Downloaded CoreSweep updates on this PC" IsChecked="False" Style="{StaticResource DarkCheck}" />
+                    <TextBlock Text="Choose any saved data to permanently delete" FontSize="14" Foreground="#EDF2F7" FontWeight="SemiBold" />
+                    <CheckBox x:Name="RemoveSnapshots" Content="Saved scans and their file lists" IsChecked="False" Style="{StaticResource DarkCheck}" />
+                    <CheckBox x:Name="RemovePreferences" Content="Settings, appearance and protection choices" IsChecked="False" Style="{StaticResource DarkCheck}" />
+                    <CheckBox x:Name="RemoveHistory" Content="Cleanup history and activity records" IsChecked="False" Style="{StaticResource DarkCheck}" />
+                    <CheckBox x:Name="RemoveDownloads" Content="Downloaded CoreSweep installers" IsChecked="False" Style="{StaticResource DarkCheck}" />
                     <TextBlock x:Name="ProfileNote" TextWrapping="Wrap" Foreground="#B4BDCA" FontSize="12.5" Margin="0,12,0,6" />
-                    <TextBlock Text="Files in Recovery are always kept. Restore any copies you need before uninstalling." Foreground="#F5CC8C" TextWrapping="Wrap" FontSize="12.5" />
+                    <TextBlock Text="Files set aside in Recovery will stay on this PC. Restore them from CoreSweep before removing the app if you need them." Foreground="#F5CC8C" TextWrapping="Wrap" FontSize="12.5" />
                 </StackPanel>
             </ScrollViewer>
         </Border>
@@ -90,7 +90,7 @@
                     </Border>
                 </Border>
 
-                <TextBlock x:Name="ProgressStatusText" Text="Preparing installation payload..." FontSize="12" Foreground="#94A3B8" TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="ProgressStatusText" Text="Getting files ready…" FontSize="12" Foreground="#94A3B8" TextTrimming="CharacterEllipsis" />
             </StackPanel>
         </Border>
 
@@ -98,7 +98,7 @@
         <Border x:Name="CompletePanel" Grid.Row="1" Visibility="Collapsed" Background="#111620" BorderBrush="#1D4438" BorderThickness="1" CornerRadius="14" Padding="22">
             <StackPanel VerticalAlignment="Center">
                 <TextBlock x:Name="CompleteTitle" Text="CoreSweep is Ready" FontSize="17" FontWeight="SemiBold" Foreground="#34D399" />
-                <TextBlock x:Name="CompleteDetail" Text="Installation succeeded cleanly. Shortcuts and Apps &amp; Features registration are complete." FontSize="12.5" Foreground="#CBD5E1" TextWrapping="Wrap" Margin="0,8,0,0" />
+                <TextBlock x:Name="CompleteDetail" Text="CoreSweep is installed and ready to open." FontSize="12.5" Foreground="#CBD5E1" TextWrapping="Wrap" Margin="0,8,0,0" />
             </StackPanel>
         </Border>
 

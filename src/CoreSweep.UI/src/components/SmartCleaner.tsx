@@ -95,7 +95,7 @@ export function SmartCleaner(p: SmartCleanerProps) {
       <div><h1>Advanced cleanup</h1><p>{report ? `${items.length} suggestions · ${formatDuration(report.elapsedMs)} analysis` : 'Check the current scan for suggestions.'}</p></div>
       <div className="actions">
         <button className="action" onClick={()=>{reset();setAdvanced(false);}}>Simple view</button>
-        {p.canAudit && <button className="action" title="Optional installed-app checks. Administrator mode also runs MSI, DISM and shadow copy checks, which may take a minute."
+        {p.canAudit && <button className="action" title="Check more Windows locations for cleanup. This may take a few minutes."
           onClick={() => { reset(); p.onRunAnalyze(true); }}>Windows audit</button>}
         <button className="action" onClick={() => { reset(); p.onRunAnalyze(false); }}><ArrowsClockwise /> Recheck</button>
       </div>

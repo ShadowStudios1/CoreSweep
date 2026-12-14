@@ -1,0 +1,81 @@
+
+.skip-content {
+  position: fixed;
+  z-index: 100;
+  top: 12px;
+  left: 12px;
+  transform: translateY(-150%);
+  border-radius: 8px;
+  padding: 12px 16px;
+  background: var(--mint);
+  color: #151911;
+}
+.skip-content:focus { transform: none }
+#main-content:focus { outline: none }
+:where(button, input, select, summary, a):focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 3px;
+}
+.rail nav { scrollbar-gutter: stable; scrollbar-color: #ffffff30 transparent; padding-inline:3px }
+.rail nav button { font-size: 13px; min-height: 36px; line-height: 1.25 }
+.rail h2 { font-size: 10px; text-transform: none; letter-spacing: .35px }
+.rail .prefs,.rail .palette-open { min-height: 38px }
+.rail .prefs { border-top: 1px solid var(--line) }
+.rail header img { width: 40px; height: 40px; object-fit: contain }
+.command { width: min(480px, calc(100vw - 28px)); padding: 24px }
+.command h3 { margin-block-start: 16px; color: var(--muted); font-size: 13px }
+.command h3 + .actions { margin-top: 6px; flex-wrap: wrap }
+.command .jump { min-height: 40px; text-align: left }
+.command label { min-height: 28px; line-height: 1.4 }
+.command :where(label, .jump) { font-size: 14px }
+.product-logo { object-fit: contain }
+.page-head :where(h1,p),.protection-page :where(h2,p) { text-wrap: pretty }
+.page .page-head p { line-height: 1.55 }
+.page input[type=checkbox],.command input[type=checkbox] {
+  accent-color: var(--mint);
+  min-width: 17px;
+  min-height: 17px;
+  flex-shrink: 0;
+}
+[data-large-text=true] :is(.page p,.field,.action,.command label,.command .jump,.rail nav button,.page .text-link) {
+  font-size: max(15px,1em);
+  line-height: 1.5;
+}
+[data-large-text=true] .rail:not([data-compact=true]) { min-width: 210px }
+[data-large-text=true][data-compact=true] .rail { min-width: 0 }
+[data-large-text=true] .page :is(.actions,.page-head) { flex-wrap: wrap }
+@media (forced-colors: active) {
+  :where(button,input,select,summary,a):focus-visible { outline-color: Highlight }
+  .rail [aria-current=page] { border: 2px solid Highlight; color: Highlight }
+  .rail .rail-active { display: none }
+  .protection-option input[role=switch] { appearance: auto }
+}
+.protection-page { color: var(--ink) }
+.protection-page > .panel { margin-block: 0 17px }
+.protection-page p { line-height: 1.55 }
+.protection-summary { display: flex; align-items: center; gap: 16px; background: linear-gradient(110deg,var(--tint),var(--surface) 75%) }
+.protection-summary .symbol { width: 52px; height: 52px; flex: none }
+.protected-folders > .row { flex-wrap: wrap; align-items: start }
+.protection-empty { margin-block: 18px 2px; padding: 12px; border-radius: 8px; background: var(--canvas) }
+.kept-file { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 14px 0; border-top: 1px solid var(--line) }
+.kept-file > div:first-child { flex: 1 1 220px; overflow-wrap: anywhere; user-select: text }
+.kept-warning { flex-basis: 100%; color: #fbc490 !important }
+.protection-details { margin-block-start: 16px }
+.protection-details summary { padding-block: 6px; color: var(--ink); font-weight: 650; cursor: pointer }
+.protection-details summary svg { display: inline; margin-right: 8px; vertical-align: text-bottom }
+.protection-details form { display: grid; grid-template-columns: repeat(auto-fit,minmax(185px,1fr)); align-items: end; gap: 12px; margin-top: 15px }
+.protection-details form label { display: grid; gap: 6px; font-size: 13px }
+.protection-options fieldset { margin-top: 12px }
+.protection-option {
+  display: grid;
+  grid-template-columns: 24px minmax(0,1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 2px;
+  border-top: 1px solid var(--line);
+  cursor: pointer;
+}
+.protection-option b { display:block }
+.protection-option span span { color:var(--muted); font-size:14px }
+.protection-option > svg { color: var(--mint) }
+.protection-option input { width: 22px; height: 22px }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, ChartLineUp, MagnifyingGlass, Trash } from '@phosphor-icons/react';
+import { ArrowRight, ChartLineUp, FolderOpen, MagnifyingGlass, Trash } from '@phosphor-icons/react';
 import { bridge } from '../lib/bridge';
 import type { SavedIndex, SavedMatch, ScanPoint, SpaceBucket } from '../types/ipc';
 import { formatBytes, formatNumber } from '../utils/format';
@@ -112,12 +112,22 @@ function IndexSearch({ data }: { data: SavedIndex }) {
   const [matches, setMatches] = useState<SavedMatch[]>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [folderMessage, setFolderMessage] = useState<{ text: string; error: boolean }>();
   const latest = data.points[0];
+  async function openContainingFolder(path: string) {
+    setFolderMessage(undefined);
+    try {
+      const result = await bridge.executeRemediation('OpenContainingFolder', path);
+      setFolderMessage({ text: result.message, error: !result.ok });
+    } catch (error) {
+      setFolderMessage({ text: String(error), error: true });
+    }
+  }
   return <article className="panel index-search">
     <h2><MagnifyingGlass />Search latest saved scan</h2>
     <p>{latest.root} · {formatNumber(data.indexed)} entries · {date(latest)}</p>
-    <p>Read-only results from disk. Files may have moved or been removed since this scan.</p>
-    {data.indexed < latest.files + latest.directories && <p>Partial name index. Run a live scan for complete results.</p>}
+    <p>These results show where files were when you saved this scan. Some may have moved.</p>
+    {data.indexed < latest.files + latest.directories && <p>Some names weren’t saved. Scan the drive or folder again to see current files.</p>}
     <form className="actions" onSubmit={async e => {
       e.preventDefault();
       if (busy || !query.trim()) return;
@@ -127,13 +137,18 @@ function IndexSearch({ data }: { data: SavedIndex }) {
       finally { setBusy(false); }
     }}>
       <input className="field grow" type="search" aria-label="Search saved names" value={query} disabled={busy}
-        placeholder="File or folder name" onChange={e => { setQuery(e.target.value); setMatches(undefined); }} />
+        placeholder="File or folder name" onChange={e => { setQuery(e.target.value); setMatches(undefined); setFolderMessage(undefined); }} />
       <button type="submit" className="action" disabled={busy || !query.trim()}>{busy ? 'Searching…' : 'Search'}</button>
     </form>
     {error && <p role="alert">{error}</p>}
     {matches && <p role="status">{matches.length === 100 ? 'Showing first 100 matches' : `${matches.length} matches`}</p>}
-    {matches?.map((m, i) => <div className="row saved-match" key={i}>
-      <p>{m.path}{m.directory ? ' (folder)' : ''}</p><b>{formatBytes(m.bytes, 1)}</b></div>)}
+    {folderMessage && <p className="folder-message" role={folderMessage.error ? 'alert' : 'status'}>{folderMessage.text}</p>}
+    {matches?.map(m => <div className="saved-match" key={m.path}>
+      <p>{m.path}{m.directory ? ' (folder)' : ''}</p>
+      <b>{formatBytes(m.bytes, 1)}</b>
+      <button type="button" className="action" aria-label={'Open containing folder for ' + m.path}
+        onClick={() => void openContainingFolder(m.path)}><FolderOpen /> Open containing folder</button>
+    </div>)}
   </article>;
 }
 
@@ -148,7 +163,7 @@ export default function Snapshots({ enabled, toggle, scan }: { enabled: boolean;
   const active = choice || (data?.points.length ? scope(data.points[0]) : '');
   const points = data?.points.filter(p => scope(p) === active) ?? [];
   return <section className="page appear snapshots">
-    <div className="page-head row"><div><h1>Snapshots</h1><p>Compare saved scans of the same location and scan engine.</p></div>
+    <div className="page-head row"><div><h1>Snapshots</h1><p>See what changed since a previous scan or find files in the latest saved scan.</p></div>
       <button className="action" onClick={scan}>Overview <ArrowRight /></button>
     </div>
     <div className="index-bar row">

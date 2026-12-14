@@ -33,10 +33,12 @@ public sealed class AppManager
 
     public AppInventory Inventory() => new(_apps = _load(), _review);
 
-    public (string Path, int Index)? Icon(string id)
+    public IEnumerable<(string Path, int Index)> Icons(string id)
     {
         var app = _apps.FirstOrDefault(a => a.Id == id);
-        return app == null ? null : (app.Icon, app.IconIndex);
+        if (app == null) yield break;
+        if (app.Icon.Length > 0) yield return (app.Icon, app.IconIndex);
+        foreach (var file in ProductIcons.Find(app.Name, app.Root)) yield return (file, 0);
     }
 
     public object Measure(string id)

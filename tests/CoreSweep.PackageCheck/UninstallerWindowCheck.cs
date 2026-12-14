@@ -15,7 +15,7 @@ internal static class UninstallerWindowCheck
                 var window = new CoreSweep.Setup.MainWindow(uninstallMode: true);
                 if (window.FindName("UninstallPanel") is not Border { Visibility: Visibility.Visible } ||
                     window.FindName("ConfigurePanel") is not Border { Visibility: Visibility.Collapsed } ||
-                    window.FindName("ActionBtn") is not Button { Content: "Uninstall" })
+                    window.FindName("ActionBtn") is not Button { Content: "Remove CoreSweep" })
                     throw new InvalidOperationException("Uninstall mode opened the wrong view.");
                 foreach (var name in new[] { "RemoveSnapshots", "RemovePreferences", "RemoveHistory", "RemoveDownloads" })
                     if (window.FindName(name) is not CheckBox { IsChecked: false })

@@ -37,18 +37,18 @@ public partial class MainWindow : Window
         if (_uninstallMode)
         {
             Title = "Uninstall CoreSweep — Shadow Studios";
-            SubtitleText.Text = "Remove CoreSweep from your computer";
+            SubtitleText.Text = "Choose what to keep before removing the app";
             ConfigurePanel.Visibility = Visibility.Collapsed;
             UninstallPanel.Visibility = Visibility.Visible;
             Height = Math.Min(605, SystemParameters.WorkArea.Height);
-            UninstallPathDesc.Text = $"CoreSweep will close and remove the app and its shortcuts for all users. Installed in {_installedDir}";
-            ProfileNote.Text = $"Only checked data is erased. Profile data applies to {Environment.UserName}.";
+            UninstallPathDesc.Text = $"This removes CoreSweep and its shortcuts for everyone who uses this PC.";
+            ProfileNote.Text = $"Leave these boxes empty to keep all saved data. Your choices apply to the Windows account {Environment.UserName}.";
             if (File.Exists(Path.Combine(_installedDir, "portable.flag")))
             {
                 RemoveSnapshots.IsEnabled = RemovePreferences.IsEnabled = RemoveHistory.IsEnabled = false;
-                ProfileNote.Text = "This installation uses portable data. Your UserData folder will stay in place.";
+                ProfileNote.Text = "CoreSweep will keep the saved data in your portable folder.";
             }
-            ActionBtn.Content = "Uninstall";
+            ActionBtn.Content = "Remove CoreSweep";
             ActionBtn.Style = (Style)FindResource("DangerBtn");
         }
         else
@@ -87,7 +87,7 @@ public partial class MainWindow : Window
                 RuntimeBanner.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(42, 31, 17));
                 RuntimeBanner.BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(217, 119, 6));
                 RuntimeBannerText.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(252, 211, 77));
-                RuntimeBannerText.Text = "Notice: Microsoft Edge WebView2 Runtime was not detected (bundled in Windows 11). Install WebView2 if the UI fails to open.";
+                RuntimeBannerText.Text = "If CoreSweep doesn’t open after setup, install Microsoft Edge WebView2 and try again.";
             }
             if (!InstallerEngine.HasEmbeddedPayload())
             {
@@ -174,8 +174,8 @@ public partial class MainWindow : Window
                 await _engine.UninstallAsync(_installedDir, options, progress);
                 ProgressPanel.Visibility = Visibility.Collapsed;
                 CompletePanel.Visibility = Visibility.Visible;
-                CompleteTitle.Text = "CoreSweep Uninstalled";
-                CompleteDetail.Text = "CoreSweep was removed. Unchecked data and files in Recovery were preserved. The uninstaller may remain until restart.";
+                CompleteTitle.Text = "CoreSweep removed";
+                CompleteDetail.Text = "CoreSweep was removed. Any saved data you chose to keep is still on this PC. The removal tool may disappear after your next restart.";
             }
             else
             {
@@ -195,7 +195,7 @@ public partial class MainWindow : Window
 
             _finished = true;
             ActionBtn.Style = (Style)FindResource("PrimaryBtn");
-            ActionBtn.Content = _uninstallMode ? "Close" : (LaunchAfterCheck.IsChecked == true ? "Finish & Launch" : "Finish");
+            ActionBtn.Content = _uninstallMode ? "Close" : (LaunchAfterCheck.IsChecked == true ? "Open CoreSweep" : "Finish");
             ActionBtn.IsEnabled = true;
         }
         catch (Exception ex)

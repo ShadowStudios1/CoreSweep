@@ -24,6 +24,8 @@ export function useLogos(ids: string[]) {
 }
 
 export function AppLogo({name,src}:{name:string;src?:string}) {
-  return src ? <img className="product-logo" src={src} width="36" height="36" alt=""/> :
+  const [failed, setFailed] = useState<string>();
+  return src && src !== failed ? <img className="product-logo" src={src} width="36" height="36" alt=""
+    decoding="async" onError={() => setFailed(src)} /> :
     <span className="product-placeholder" aria-hidden="true" style={{'--hue': (name.charCodeAt(0)*29)%360} as React.CSSProperties}>{name[0]?.toUpperCase()}</span>;
 }

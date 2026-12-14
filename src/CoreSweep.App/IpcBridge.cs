@@ -139,7 +139,7 @@ public sealed class IpcBridge : IDisposable
                     "scanAppCaches" => _caches.Scan(_exclusionService.GetConfig()),
                     "cleanAppCaches" => CleanCaches(payload),
                     "appLogos" => AppLogos.Read(payload.GetProperty("ids").Deserialize<string[]>() ?? [],
-                        id => _apps.Icon(id) ?? _caches.Icon(id)),
+                        id => _apps.Icons(id).Concat(_caches.Icons(id))),
                     "openUninstaller" => SelfRemoval.Open(),
                     "getApps" => _apps.Inventory(),
                     "startUninstall" => _apps.Start(payload.GetProperty("id").GetString() ?? ""),

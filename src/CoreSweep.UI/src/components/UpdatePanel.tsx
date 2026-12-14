@@ -66,8 +66,8 @@ export function UpdatePanel({ version }: { version?: string }) {
       </section>
       <label><input type="checkbox" checked={!!state?.enabled} disabled={saving || !state}
         onChange={event => void change(event.target.checked)} />Check automatically every 6 hours</label>
-      <p>While CoreSweep is open, checks start 30 seconds after launch. Only update requests go to GitHub. Your scans and app list stay on this device.</p>
-      <p>Any check that finds a newer release downloads and verifies Setup, then opens it automatically. Windows may ask for administrator approval. CoreSweep closes automatically when Setup opens. Confirm installation there.</p>
+      <p>CoreSweep checks for updates while it’s open. Your scans and app list stay on this PC.</p>
+      <p>When an update is ready, CoreSweep opens Setup and closes. Windows may ask for permission. Choose Update CoreSweep in Setup to finish.</p>
       <button className="action primary" disabled={busy || saving} onClick={() => void check()}>
         <ArrowsClockwise />{busy ? label : 'Check now'}
       </button>

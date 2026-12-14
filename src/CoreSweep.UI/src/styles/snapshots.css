@@ -16,3 +16,12 @@
 .saved-match { padding-block: 10px; border-bottom: 1px solid var(--line); }
 .saved-match p { overflow-wrap: anywhere; }
 .saved-match b { flex: none; font-size: 12px; }
+
+.saved-match { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:14px }
+.saved-match p { user-select:text }
+.folder-message { margin-block:12px; color:var(--mint) }
+.folder-message[role=alert] { color:#fbc490 }
+@media (max-width:900px) {
+  .saved-match { grid-template-columns:minmax(0,1fr) auto }
+  .saved-match button { grid-row:2; justify-self:start }
+}

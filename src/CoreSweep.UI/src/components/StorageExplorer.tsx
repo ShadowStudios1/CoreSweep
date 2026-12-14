@@ -283,7 +283,7 @@ export function StorageExplorer({
 
                           {node.isProtected && (
                             <span
-                              title={node.protectionReason ?? 'Protected by SafetyGuard'}
+                              title={node.protectionReason ?? 'Protected from cleanup'}
                               className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-rose-500/12 text-rose-300 border border-rose-500/25 shrink-0"
                             >
                               <ShieldCheck size={11} weight="bold" />
@@ -340,8 +340,8 @@ export function StorageExplorer({
                     <div className="flex items-center justify-end gap-1">
                       <button
                         type="button"
-                        title="Open in Windows Explorer"
-                        aria-label={`Open ${node.name} in Explorer`}
+                        title="Show in File Explorer"
+                        aria-label={`Open ${node.name} in File Explorer`}
                         onClick={() => onOpenFolder(node.fullPath)}
                         className="cs-btn w-8 h-8 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-100 hover:bg-slate-200/[0.07]"
                       >
@@ -349,8 +349,8 @@ export function StorageExplorer({
                       </button>
                       <button
                         type="button"
-                        title="Add to Exclusions (Keep Forever)"
-                        aria-label={`Exclude ${node.name}`}
+                        title="Keep this folder during cleanup"
+                        aria-label={`Keep ${node.name} during cleanup`}
                         onClick={() => onExcludePath(node.fullPath, `Excluded from Storage Explorer (${node.name})`)}
                         className="cs-btn w-8 h-8 rounded-md flex items-center justify-center text-slate-400 hover:text-emerald-300 hover:bg-emerald-500/12"
                       >

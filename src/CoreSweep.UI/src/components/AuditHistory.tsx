@@ -8,20 +8,18 @@ interface AuditHistoryProps {
 
 export function AuditHistory({ entries }: AuditHistoryProps) {
   return (
-    <div className="h-full overflow-y-auto px-7 py-6 space-y-5">
-      <div>
-        <h2 className="text-[20px] font-semibold tracking-tight text-[#edf2f7]">
-          Cleanup Audit History
-        </h2>
+    <section className="page appear">
+      <div className="page-head">
+        <h1>Cleanup history</h1>
         <p className="mt-1 text-[13px] text-slate-400">
-          Verified record of every cleanup run stored locally under <span className="font-mono-num">%AppData%\CoreSweep\logs</span>.
+          See what you removed and how much space you freed. This history stays on this PC.
         </p>
       </div>
 
       {entries.length === 0 ? (
         <div className="rounded-xl bg-[#111620] border border-slate-200/[0.08] p-10 text-center space-y-2">
           <ClockCounterClockwise size={28} className="text-slate-500 mx-auto" />
-          <p className="text-[13px] text-slate-400">No cleanup runs recorded yet.</p>
+          <p className="text-[13px] text-slate-400">Your cleanup history will appear here.</p>
         </div>
       ) : (
         <div className="space-y-3">
@@ -48,8 +46,8 @@ export function AuditHistory({ entries }: AuditHistoryProps) {
               <div className="flex flex-wrap gap-4 text-[12px] text-slate-400 font-mono-num">
                 <span>{formatNumber(e.deletedFiles)} files removed</span>
                 <span>{e.succeededItems} items cleaned</span>
-                {e.blockedItems > 0 && <span className="text-rose-300">{e.blockedItems} blocked by SafetyGuard</span>}
-                {e.lockedOrFailedItems > 0 && <span className="text-amber-300">{e.lockedOrFailedItems} locked/manual</span>}
+                {e.blockedItems > 0 && <span className="text-rose-300">{e.blockedItems} protected</span>}
+                {e.lockedOrFailedItems > 0 && <span className="text-amber-300">{e.lockedOrFailedItems} could not be removed</span>}
               </div>
 
               {e.deletedTitles.length > 0 && (
@@ -62,6 +60,6 @@ export function AuditHistory({ entries }: AuditHistoryProps) {
           ))}
         </div>
       )}
-    </div>
+    </section>
   );
 }

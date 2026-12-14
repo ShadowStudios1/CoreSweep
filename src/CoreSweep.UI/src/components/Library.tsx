@@ -63,7 +63,7 @@ export default function Library({view,scan,navigate,invalidate}:{view:AppView;sc
   }
   const status = <>{busy && <p className="mint mb-4" role="status">{busy}</p>}{message && <div className="panel" role="status">{message}</div>}</>;
   if (view === 'monitor') return <section className="page appear">
-    <div className="row page-head"><div><h1>Activity</h1><p>Private to this Windows profile. Both monitors start off.</p></div>
+    <div className="row page-head"><div><h1>Activity</h1><p>Choose what CoreSweep checks in the background. These options start off.</p></div>
       <span className="actions"><Pulse className={state?.running ? 'mint':''}/>{state?.running ? 'Running' : 'Stopped'}</span></div>
     {status}
     {state && <>
@@ -102,10 +102,10 @@ export default function Library({view,scan,navigate,invalidate}:{view:AppView;sc
     </>}
   </section>;
   if (view === 'recovery') return <section className="page appear">
-    <div className="row page-head"><div><h1>Recovery</h1><p>Held copies still use disk space. Review dates never trigger automatic deletion.</p></div>
+    <div className="row page-head"><div><h1>Recovery</h1><p>Files you set aside still take up space. CoreSweep keeps them here until you restore or remove them.</p></div>
       <span className="mint">{formatBytes(items.reduce((n,h)=>n+h.bytes,0))} held</span></div>
     {status}
-    {!items.length && <article className="panel"><h2><Archive/>No held copies</h2><p>Verified duplicates you move here can be restored to their original folders.</p></article>}
+    {!items.length && <article className="panel"><h2><Archive/>No files set aside</h2><p>Verified duplicates you move here can be restored to their original folders.</p></article>}
     {items.map(h => {
       const release = (recycle:boolean) => void run('Checking file…',async () => {
         setItems(await bridge.tool('releaseCopy',{id:h.id,recycle})); invalidate();
@@ -130,7 +130,7 @@ export default function Library({view,scan,navigate,invalidate}:{view:AppView;sc
           <button className="action primary find-copies" disabled={!!busy || !scan} onClick={search}><MagnifyingGlass/>Compare</button>}</div>
       </div>
       <p>{mode === 2 ? 'Compare brightness patterns in up to 2,000 JPEG, PNG and BMP files under 24 MB. Matches are approximate and read-only.' : mode === 1 ? 'Groups similar filenames across formats and versions. Review only. The contents may differ.' :
-        'Checks size, first 64 KB and full SHA-256. Excludes protected locations, cloud placeholders and hard-linked copies.'}</p>
+        'Looks for files with matching contents. Protected files and files available only online are skipped.'}</p>
     </article>
     {result && <div className="row mb-4 copy-result"><b>{result.groups.length} groups · {result.considered} considered · {result.skipped} skipped {result.limited && '· Result limit reached'}</b>
       {group && <select className="field" aria-label="Group" value={which} onChange={e => {setWhich(Number(e.target.value)); setKeep(undefined); setConfirm('');}}>

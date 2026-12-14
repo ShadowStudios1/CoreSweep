@@ -54,7 +54,7 @@ internal static class AppCatalog
                 if (key.GetValue("NoRemove") is 1 || (!msi && raw.Length == 0)) continue;
                 var target = Parse(raw, product, msi, elevated);
                 if (target != null && (!IsFixedDisk(target.File) || !File.Exists(target.File))) target = null;
-                var displayIcon = Get("DisplayIcon");
+                var displayIcon = Get("DisplayIcon").TrimStart('@');
                 var suffix = Regex.Match(displayIcon, @",\s*(-?\d+)$");
                 int.TryParse(suffix.Groups[1].Value, out int index);
                 string icon = LocalPath(suffix.Success ? displayIcon[..suffix.Index] : displayIcon);

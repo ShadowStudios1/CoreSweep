@@ -8,7 +8,7 @@ using CoreSweep.Core.Safety;
 namespace CoreSweep.Core.Apps;
 
 public sealed record AppCache(string Name, string Category, string? Blocked, AppFolder[] Folders,
-    [property: JsonIgnore] string ProcessName, [property: JsonIgnore] string Icon, [property: JsonIgnore] int IconIndex);
+    [property: JsonIgnore] string ProcessName, [property: JsonIgnore] InstalledApp? Registration);
 public sealed record CacheInventory(List<AppCache> Apps, int Skipped);
 
 public sealed class AppCaches
@@ -120,15 +120,17 @@ public sealed class AppCaches
             string? reason = running.Contains(rule.Process) ? "Close this app and refresh." :
                 folders.Any(f => !SafetyGuard.ValidateDeletionTarget(f.Path,false,config,browserRoots).IsAllowed)
                     ? "Protected browser. Use its own Clear browsing data menu." : null;
-            _issued.Add(new(rule.Name, rule.Category, reason, folders.ToArray(), rule.Process, app?.Icon ?? "", app?.IconIndex ?? 0));
+            _issued.Add(new(rule.Name, rule.Category, reason, folders.ToArray(), rule.Process, app));
         }
         return new(_issued.OrderByDescending(a => a.Folders.Sum(f => f.Bytes)).ToList(), skipped);
     }
 
-    public (string Path,int Index)? Icon(string id)
+    public IEnumerable<(string Path, int Index)> Icons(string id)
     {
         var app = _issued.FirstOrDefault(a => a.Folders[0].Id == id);
-        return app == null ? null : (app.Icon, app.IconIndex);
+        if (app == null) yield break;
+        if (app.Registration is { Icon.Length: > 0 } registered) yield return (registered.Icon, registered.IconIndex);
+        foreach (var file in ProductIcons.Find(app.Name, app.Registration?.Root, app.ProcessName)) yield return (file, 0);
     }
 
     internal List<CleanupCandidate> Validate(string[] ids, ExclusionConfig config)

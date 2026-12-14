@@ -10,6 +10,7 @@
 @import "./styles/workspace.css";
 @import "./styles/v3.css";
 @import "./styles/cleanup.css";
+@import "./styles/accessibility.css";
 
 @layer base {
   html,

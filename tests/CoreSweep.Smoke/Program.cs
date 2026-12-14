@@ -180,6 +180,22 @@ internal static class Program
             await Fill(".index-search input", "Final cut");
             await Click(".index-search button");
             await WaitFor("document.querySelectorAll('.saved-match').length === 1");
+            await view.ExecuteScriptAsync("""
+                {
+                  const send = window.chrome.webview.postMessage;
+                  window.chrome.webview.postMessage = request => {
+                    if (request.method === 'executeRemediation') window.revealFixture = request;
+                    else send.call(window.chrome.webview, request);
+                  };
+                }
+                """);
+            await Click(".saved-match button");
+            await WaitFor("window.revealFixture?.payload.actionKind === 'OpenContainingFolder' && window.revealFixture.payload.target.endsWith('Final cut.mov')");
+            var revealId = JsonSerializer.Deserialize<string>(await view.ExecuteScriptAsync("window.revealFixture.id"));
+            view.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new {
+                type = "response", ok = true, data = new { ok = false, message = "The containing folder is unavailable." }, id = revealId
+            }));
+            await WaitFor("document.querySelector('.folder-message[role=alert]')?.textContent.includes('unavailable')");
             await Click(".snapshots .index-bar .text-link");
             await Click(".snapshots .action.danger");
             await WaitFor("document.body.innerText.includes('Start a storage history')");
@@ -202,7 +218,7 @@ internal static class Program
                     await Click(".copy-grid article:nth-child(2) .action:last-child");
                     await WaitFor("!!document.querySelector('.page .actions .action svg') && document.body.innerText.includes('Restore')");
                     await Click(".page article .actions .action");
-                    await WaitFor("document.body.innerText.includes('No held copies')");
+                    await WaitFor("document.body.innerText.includes('No files set aside')");
                     if (!File.Exists(Path.Combine(sample, "Footage", "River walk (1).mov")))
                         throw new IOException("Restore failed.");
                     Console.WriteLine("Duplicate verification, recovery and restore passed.");
@@ -231,6 +247,17 @@ internal static class Program
                     await WaitFor("document.querySelectorAll('.preview img').length === 2 && !document.body.innerText.includes('Move to recovery')");
                     Console.WriteLine("Visual comparison and thumbnail previews passed.");
                 }
+                if (i == 6)
+                {
+                    await WaitFor("document.querySelectorAll('.protection-options [role=switch]').length === 4 && !!document.querySelector('.protected-folders .primary')");
+                    await Click(".rail .prefs");
+                    await WaitFor("document.querySelector('.command[open]')?.textContent.includes('Use larger text')");
+                    await Click(".command label:has(input):nth-of-type(2) input");
+                    await WaitFor("document.documentElement.dataset.largeText === 'true'");
+                    await Click(".command label:has(input):nth-of-type(2) input");
+                    await Click(".command .row button");
+                    await WaitFor("!document.querySelector('.command[open]')");
+                }
                 if (i == 12) await WaitFor("!!document.querySelector('.save-monitor')");
                 if (i == 4)
                 {
@@ -246,6 +273,8 @@ internal static class Program
                     await Task.Delay(1200);
                     Console.WriteLine("Local app logos rendered on first page: " +
                         await view.ExecuteScriptAsync("document.querySelectorAll('.app-item .product-logo').length"));
+                    Console.WriteLine("App logo pixel sizes on first page: " +
+                        await view.ExecuteScriptAsync("[...new Set(Array.from(document.querySelectorAll('.app-item .product-logo'), img => img.naturalWidth))]"));
                     var counts = await view.ExecuteScriptAsync("Array.from(document.querySelectorAll('.app-filters b'), b => Number(b.textContent))");
                     Console.WriteLine("Desktop inventory totals (all, suggested, recent, unknown, other) " + counts);
                 }
@@ -286,6 +315,10 @@ internal static class Program
             object Cache(string name, string category, int mb, string? blocked = null) =>
                 new { name, category, blocked, folders = new[] { new { id = ExampleId(name), path = @"C:\Demo\" + name + @"\Cache",
                     bytes = mb * 1048576L, files = mb * 5, source = "Cache" } } };
+            await Click("[data-view=exclusions]");
+            await WaitFor("!!document.querySelector('.protection-summary')");
+            await view.ExecuteScriptAsync("document.querySelectorAll('.kept-file').forEach(item => item.replaceChildren(document.createTextNode('D:\\\\Projects\\\\Family photos')))");
+            await Capture("protection");
             await Click("[data-view=cache]");
             await Respond("scanAppCaches", new { skipped = 0, apps = new[] {
                 Cache("Microsoft Visual Studio Code","Development",828), Cache("Discord","Messaging",421),

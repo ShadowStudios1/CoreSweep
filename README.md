@@ -15,7 +15,7 @@
 
 ![CoreSweep overview showing file types, age bands, cleanup estimates and possible copies](docs/images/overview.png)
 
-CoreSweep 3.1.0 helps you see what uses space and choose what to remove. Scan a drive or folder for cleanup suggestions, or open Cache cleaner to check supported apps without a drive scan. Search, charts and cleanup suggestions share the local scan index.
+CoreSweep 3.2.0 helps you see what uses space and choose what to remove. Scan a drive or folder for cleanup suggestions, or open Cache cleaner to check supported apps without a drive scan. Search, charts and cleanup suggestions share the local scan index.
 
 ## Install or update
 
@@ -67,7 +67,7 @@ Turn on **Save snapshots on this PC** before a scan. Scan the same location agai
 ![Storage snapshots showing a sample project growing between two scans](docs/images/snapshots.png)
 
 - **Refresh** on a tracked folder reuses unchanged directory listings and rereads changed ones. Closing the app or switching locations ends tracking. CoreSweep falls back to a full read for direct MFT scans, interrupted tracking, incomplete access and low memory. Choose **Full scan** to recheck all entries.
-- **Search latest saved scan** works after a restart, even with the original drive disconnected. It searches file and folder names in the most recent saved location and returns up to 100 read-only matches. You need a live scan for cleanup.
+- **Search latest saved scan** finds up to 100 file and folder names from your most recent saved scan, even after a restart. Choose **Open containing folder** to find a result in File Explorer when the drive is connected. Run a new scan before cleaning up.
 - **Clear history** removes saved scans and the name index. Saving starts off. Turning it off stops foreground saves. Idle monitoring has its own switch under Activity.
 
 ### Scan once, explore in memory
@@ -86,13 +86,19 @@ Open **Cleanup** and scan the suggested drive or choose another location. Use **
 
 ![Cleanup with grouped choices, selection totals and a review button](docs/images/cleanup.png)
 
+### Keep important files
+
+Open **File protection** and choose a folder to keep it out of cleanup. You can also see which protections are on for browser data, personal files and game saves. Open **Display settings** for larger text, reduced animation and sidebar options.
+
+![File protection showing a folder picker and optional protections](docs/images/protection.png)
+
 ### Clear caches by app
 
 Open **Cache cleaner** without a drive scan. Search for an app, select it or expand its folders, then choose **Review cleanup**. Close running apps and refresh the list. Protected browsers may require their own cleanup menu. The Recycle Bin is the default. Empty it later to reclaim the space. Some apps take longer to open while they rebuild caches.
 
 ![Cache cleaner with example sizes, app icons, folder controls and a protected app](docs/images/cache.png)
 
-**Apps** and **Cache cleaner** use locally registered icons when available and an initial otherwise. Screenshots use sample data. The [supported cache locations](src/CoreSweep.Core/Apps/AppCaches.cs) include Chromium browsers, Firefox, Discord, VS Code and other desktop apps. Only known cache folders with measurable files appear.
+**Apps** and **Cache cleaner** look for high-resolution icons in Windows registrations and local app files and an initial otherwise. Screenshots use sample data. The [supported cache locations](src/CoreSweep.Core/Apps/AppCaches.cs) include Chromium browsers, Firefox, Discord, VS Code and other desktop apps. Only known cache folders with measurable files appear.
 
 ### Advanced cleanup
 

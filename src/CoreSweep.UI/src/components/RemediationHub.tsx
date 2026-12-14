@@ -9,13 +9,10 @@ interface RemediationHubProps {
 
 export function RemediationHub({ guides, onExecuteAction }: RemediationHubProps) {
   return (
-    <div className="h-full overflow-y-auto px-7 py-6 space-y-5">
-      <div>
-        <h2 className="text-[20px] font-semibold tracking-tight text-[#edf2f7]">
-          Guided Manual Remediation
-        </h2>
+    <section className="page appear"><div className="page-head">
+        <h1>Windows cleanup help</h1>
         <p className="mt-1 text-[13px] text-slate-400 max-w-[68ch]">
-          These items only appear when direct automated deletion is blocked by Windows locks, active browser protection, pending update reboots, or OS safety boundaries.
+          Find steps for files that need a restart, a closed app, or a Windows setting before they can be removed.
         </p>
       </div>
 
@@ -23,10 +20,10 @@ export function RemediationHub({ guides, onExecuteAction }: RemediationHubProps)
         <div className="rounded-xl bg-[#111620] border border-slate-200/[0.08] p-10 text-center space-y-2">
           <CheckCircle size={28} className="text-emerald-400 mx-auto" />
           <h3 className="text-[15px] font-semibold text-[#edf2f7]">
-            No Manual Interventions Needed
+            No extra steps right now
           </h3>
           <p className="text-[13px] text-slate-400">
-            Everything detected so far can be cleaned automatically by CoreSweep, or no blocked items remain.
+            If your cleanup needs an extra step, it will appear here.
           </p>
         </div>
       ) : (
@@ -88,6 +85,6 @@ export function RemediationHub({ guides, onExecuteAction }: RemediationHubProps)
           ))}
         </div>
       )}
-    </div>
+    </section>
   );
 }

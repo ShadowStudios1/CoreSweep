@@ -74,10 +74,10 @@ export function CleanModal({
                 )}
                 <h3 className="text-[16px] font-semibold text-[#edf2f7]">
                   {phase === 'confirm'
-                    ? 'Confirm Cleanup'
+                    ? 'Review before removing files'
                     : phase === 'running'
-                      ? 'Cleaning Selected Items...'
-                      : 'Cleanup Complete'}
+                      ? 'Removing selected files…'
+                      : 'Cleanup finished'}
                 </h3>
               </div>
               {phase !== 'running' && (
@@ -162,7 +162,7 @@ export function CleanModal({
                 <div className="space-y-4">
                   <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-5 text-center space-y-1">
                     <span className="text-[12px] text-emerald-300 font-medium block">
-                      Space Reclaimed on Drive
+                      Space freed on this drive
                     </span>
                     <AnimatedBytes
                       bytes={result.netDriveReclaimedBytes}
@@ -175,13 +175,13 @@ export function CleanModal({
 
                   <div className="grid grid-cols-2 gap-3 text-[12px]">
                     <div className="rounded-lg bg-[#0b0e14] border border-slate-200/[0.07] p-3">
-                      <span className="text-slate-500 block">Drive Free Before</span>
+                      <span className="text-slate-500 block">Free space before</span>
                       <span className="font-mono-num text-[14px] text-slate-200 font-medium">
                         {formatBytes(result.driveFreeBeforeBytes)}
                       </span>
                     </div>
                     <div className="rounded-lg bg-[#0b0e14] border border-slate-200/[0.07] p-3">
-                      <span className="text-slate-500 block">Drive Free After</span>
+                      <span className="text-slate-500 block">Free space after</span>
                       <span className="font-mono-num text-[14px] text-emerald-400 font-medium">
                         {formatBytes(result.driveFreeAfterBytes)}
                       </span>
@@ -195,7 +195,7 @@ export function CleanModal({
                     <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 p-3.5 flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2 text-[12px] text-amber-200">
                         <Warning size={16} className="text-amber-400 shrink-0" />
-                        <span>{result.followUpGuides.length} item(s) could not be deleted directly due to locks.</span>
+                        <span>{result.followUpGuides.length} items may need you to close an app first.</span>
                       </div>
                       <button
                         type="button"

@@ -122,7 +122,7 @@ public sealed class StorageLedger(string directory)
         cmd.Transaction = tx;
         cmd.CommandText = "SELECT point FROM snapshots ORDER BY id DESC LIMIT 1";
         if (cmd.ExecuteScalar() is not string raw || JsonSerializer.Deserialize<ScanPoint>(raw)?.Id != id)
-            throw new InvalidOperationException("The index changed. Reopen Storage history.");
+            throw new InvalidOperationException("The saved scan changed. Reopen Saved scans and try again.");
         cmd.CommandText = "SELECT data FROM pages ORDER BY rowid";
         using var rows = cmd.ExecuteReader();
         var results = new List<SavedMatch>();
