@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\src\CoreSweep.Core\CoreSweep.Core.csproj" />
     <ProjectReference Include="..\..\src\CoreSweep.Setup\CoreSweep.Setup.csproj" />
   </ItemGroup>
 </Project>

@@ -49,7 +49,7 @@
                 <CheckBox x:Name="LaunchAfterCheck" Content="Launch CoreSweep immediately after installation" IsChecked="True" Style="{StaticResource DarkCheck}" />
 
                 <Border x:Name="RuntimeBanner" Background="#0F1D1B" BorderBrush="#1C3D34" BorderThickness="1" CornerRadius="9" Padding="12,9" Margin="0,14,0,0">
-                    <TextBlock x:Name="RuntimeBannerText" Text="WebView2 is ready. Run as administrator for direct NTFS scans." FontSize="11.5" Foreground="#6EE7B7" TextWrapping="Wrap" />
+                    <TextBlock x:Name="RuntimeBannerText" Text="WebView2 is ready. CoreSweep requests administrator access at launch." FontSize="11.5" Foreground="#6EE7B7" TextWrapping="Wrap" />
                 </Border>
             </StackPanel>
         </Border>

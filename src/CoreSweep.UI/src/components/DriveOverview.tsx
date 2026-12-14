@@ -157,8 +157,8 @@ export function DriveOverview(p: DriveOverviewProps) {
           <h2>{formatBytes(drive.freeBytes, 1)} <span>free</span></h2>
           <p>{formatBytes(drive.usedBytes, 1)} used of {formatBytes(drive.totalBytes, 1)}</p>
           {p.isElevated && drive.supportsNtfsMft ?
-            <label><input type="checkbox" checked={preferMft} onChange={e => setPreferMft(e.target.checked)} /> Direct NTFS scan</label> :
-            <p className="mt-4">Parallel folder scan{drive.supportsNtfsMft && ' · Run as administrator for direct NTFS access.'}</p>}
+            <label><input type="checkbox" checked={preferMft} onChange={e => setPreferMft(e.target.checked)} /> Direct NTFS scan (MFT)</label> :
+            <p className="mt-4">Parallel folder scan{drive.supportsNtfsMft && ' · Direct NTFS access is unavailable in this session.'}</p>}
           <button className="action primary" disabled={busy} onClick={() => p.onStartScan(drive.rootPath, preferMft && p.isElevated && drive.supportsNtfsMft)}>
             <Scan /> Scan drive {drive.letter}</button>
         </div>

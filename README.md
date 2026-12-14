@@ -15,7 +15,7 @@
 
 ![CoreSweep overview showing file types, age bands, cleanup estimates and possible copies](docs/images/overview.png)
 
-CoreSweep 3.0.0 builds a local index of a drive or folder. Search, charts and cleanup suggestions share that index. Start with a project, explore an entire disk or work backward from a space target.
+CoreSweep 3.0.1 builds a local index of a drive or folder. Search, charts and cleanup suggestions share that index. Start with a project, explore an entire disk or work backward from a space target.
 
 ## Install or update
 
@@ -24,7 +24,7 @@ CoreSweep 3.0.0 builds a local index of a drive or folder. Search, charts and cl
 - **Install** by running `CoreSweep-Setup.exe` from a trusted build. Setup requests administrator access for the machine-wide installation.
 - **Update or repair** by running the new setup from outside the installation folder. Setup detects an existing installation, stages files and keeps backups during replacement. Exclusions and cleanup history stay in your profile. If you use 2.1.0 or earlier, run the new installer once to get automatic checks.
 - **Run portable** by extracting the entire ZIP. For isolated preferences, create an empty `portable.flag` next to `CoreSweep.exe` before opening it. Keep the `UserData` folder when upgrading. It includes held files. Isolated mode starts with automatic updates off.
-- **Choose your access level.** Standard access uses parallel folder reads. Right-click CoreSweep and choose **Run as administrator** for direct NTFS metadata scans of whole drives. Unsupported layouts fall back to folder reads.
+- **Administrator access is required at launch.** Open the shortcut or portable executable normally. Approve the Windows prompt if shown. Cancelling stops startup. Direct NTFS scanning is selected by default for eligible whole drives. Individual folders and unsupported drives use parallel folder reads. If you supply another administrator’s credentials, the app uses that account’s profile.
 
 The [releases page](https://github.com/ShadowStudios1/CoreSweep/releases) lists published versions. You can also [build locally](#build-from-source). When a checksum is provided, compare it with `Get-FileHash .\CoreSweep-Setup.exe -Algorithm SHA256`.
 
@@ -105,7 +105,7 @@ Open **Apps** without scanning a drive. Filter by publisher or name, sort by rep
 ![Apps showing launch dates, estimated sizes and review filters with sample data](docs/images/apps.png)
 
 1. Check the publisher and last recorded launch. [Windows UserAssist](https://www.windowsforensics.app/en/artifacts/userassist) records only some launches for your account. **Unknown** means there is no matching record. CoreSweep skips unknown dates, running apps and likely shared components when making suggestions.
-2. Choose **Uninstall** to launch a supported registered uninstaller. **Settings** opens Windows Installed apps for other commands, including most non-MSI entries when CoreSweep is elevated. Store-only apps may be absent from the list. Check with other users before removing an app installed for everyone.
+2. Choose **Uninstall** to launch a supported registered uninstaller. **Settings** opens Windows Installed apps for other commands, including non-MSI entries in elevated sessions. Store-only apps may be absent from the list. Check with other users before removing an app installed for everyone.
 3. Keep CoreSweep open. Finish the uninstaller, then choose **Check & scan leftovers**. If you cancelled, dismiss the review. CoreSweep checks the registration again and looks for exact product folder names in local, roaming, LocalLow, ProgramData and program installation folders.
 4. Inspect the paths for profiles, saves and other work. Only selected folders go to the Recycle Bin after a second confirmation. Exclusions still apply. CoreSweep leaves registry keys alone. The app’s own uninstaller controls what it removes.
 

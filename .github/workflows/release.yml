@@ -32,6 +32,9 @@ jobs:
         with:
           node-version: '22'
       - name: Build and verify tagged versions
+        env:
+          CORESWEEP_TEST_NTFS: '1'
+          CORESWEEP_TEST_HANDOFF: '1'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'

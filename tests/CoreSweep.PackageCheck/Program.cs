@@ -1,9 +1,9 @@
 using System.Reflection;
 using System.Security.Cryptography;
 using CoreSweep.Setup;
+using CoreSweep.Core.Scanning;
 
-// Apply the real embedded archive as a standard user, without changing Windows
-// registration, launching executables, creating shortcuts or touching an installation.
+// Exercise the embedded payload in a disposable directory without modifying an installation.
 if (args is not [var assemblyPath, var directory, var setup])
     throw new ArgumentException("Provide the packaged assembly, portable folder and setup executable.");
 
@@ -43,6 +43,27 @@ try
             throw new IOException("File mismatch " + relative);
     }
     if (files.Count > 0) throw new IOException("Incomplete setup archive.");
+    LaunchManifest.Verify(Path.Combine(destination, "CoreSweep.exe"));
+    LaunchManifest.Verify(setup);
+    if (Environment.GetEnvironmentVariable("CORESWEEP_TEST_NTFS") == "1")
+    {
+        // Only probe the build runner's temporary volume. Stop as soon as the native
+        // scanner has opened the device and queried its NTFS layout, before indexing.
+        if (!ScanService.IsProcessElevated()) throw new InvalidOperationException("Elevated runner required.");
+        string drive = Path.GetPathRoot(scratch.FullName)!;
+        bool opened = false;
+        try
+        {
+            new NtfsMftScanner().ScanVolume(drive, "access-check", progress =>
+            {
+                opened = progress.Engine == "NTFS MFT" && progress.TotalEstimatedRecords > 0;
+                throw new OperationCanceledException();
+            }, CancellationToken.None);
+        }
+        catch (OperationCanceledException) when (opened) { }
+        if (!opened) throw new IOException("Could not verify direct NTFS access.");
+        Console.WriteLine("Verified elevated direct NTFS volume access and layout query.");
+    }
     if (Environment.GetEnvironmentVariable("CORESWEEP_TEST_HANDOFF") == "1")
     {
         // Start an isolated copy from the verified archive. This never touches an installed profile.
