@@ -15,7 +15,7 @@
 
 ![CoreSweep overview showing file types, age bands, cleanup estimates and possible copies](docs/images/overview.png)
 
-CoreSweep 3.0.1 builds a local index of a drive or folder. Search, charts and cleanup suggestions share that index. Start with a project, explore an entire disk or work backward from a space target.
+CoreSweep 3.0.2 builds a local index of a drive or folder. Search, charts and cleanup suggestions share that index. Start with a project, explore an entire disk or work backward from a space target.
 
 ## Install or update
 

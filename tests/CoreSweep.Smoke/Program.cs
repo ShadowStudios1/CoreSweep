@@ -24,7 +24,16 @@ internal static class Program
             try
             {
                 await Exercise(window);
-                application.Shutdown(0);
+                // Follow the same graceful shutdown route as the packaged installer.
+                using var request = EventWaitHandle.OpenExisting($@"Local\CoreSweep.DesktopStop.{Environment.ProcessId}");
+                var closed = new TaskCompletionSource();
+                window.Closed += (_, _) =>
+                {
+                    Console.WriteLine("Setup shutdown request closed the live WebView2 desktop.");
+                    closed.SetResult();
+                };
+                request.Set();
+                await closed.Task.WaitAsync(TimeSpan.FromSeconds(10));
             }
             catch (Exception e)
             {

@@ -247,12 +247,15 @@ public sealed class InstallerEngine
                     if (p.HasExited || !string.Equals(p.MainModule?.FileName, Path.Combine(installDir, "CoreSweep.exe"),
                         StringComparison.OrdinalIgnoreCase)) continue;
                     // Request a normal WPF shutdown. Never kill a process or target a different installation.
-                    if (p.MainWindowHandle != IntPtr.Zero) p.CloseMainWindow();
-                    else
+                    if (EventWaitHandle.TryOpenExisting($@"Local\CoreSweep.DesktopStop.{p.Id}", out var desktop))
                     {
-                        try { using var stop = EventWaitHandle.OpenExisting($"Local\\CoreSweep.Stop.{p.Id}"); stop.Set(); }
-                        catch (WaitHandleCannotBeOpenedException) { }
+                        using (desktop) desktop.Set();
                     }
+                    else if (EventWaitHandle.TryOpenExisting($@"Local\CoreSweep.Stop.{p.Id}", out var observer))
+                    {
+                        using (observer) observer.Set();
+                    }
+                    else if (p.MainWindowHandle != IntPtr.Zero) p.CloseMainWindow();
                     if (!p.WaitForExit(20000))
                         throw new IOException("CoreSweep is finishing an operation. Wait for it to finish and retry.");
                 }

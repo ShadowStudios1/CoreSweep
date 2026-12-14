@@ -16,7 +16,9 @@ public partial class MainWindow : Window
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
     private IpcBridge? _bridge;
-    private bool _closing, _waiting;
+    private bool _closing, _waiting, _closed;
+    private readonly EventWaitHandle _exitRequest = new(false, EventResetMode.AutoReset,
+        $@"Local\CoreSweep.DesktopStop.{Environment.ProcessId}");
 
     private readonly bool _scheduleUpdates;
     private readonly string? _testProfile;
@@ -40,8 +42,21 @@ public partial class MainWindow : Window
                 }
             }
         };
-        Closed += (_, _) => { _bridge?.Dispose(); WebView.Dispose(); };
         InitializeComponent();
+        // A dialog can disable the main HWND. Dispatch the same normal close path for Setup.
+        var listener = ThreadPool.RegisterWaitForSingleObject(_exitRequest, (_, _) =>
+        {
+            if (!Dispatcher.HasShutdownStarted)
+                Dispatcher.BeginInvoke(() => { if (!_closed) Close(); });
+        }, null, Timeout.Infinite, executeOnlyOnce: false);
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            listener.Unregister(null);
+            _exitRequest.Dispose();
+            _bridge?.Dispose();
+            WebView.Dispose();
+        };
         SourceInitialized += OnSourceInitialized;
         Loaded += OnLoaded;
     }
@@ -68,7 +83,9 @@ public partial class MainWindow : Window
             Directory.CreateDirectory(userDataFolder);
 
             var env = await CoreWebView2Environment.CreateAsync(null, userDataFolder);
+            if (_closed) return;
             await WebView.EnsureCoreWebView2Async(env);
+            if (_closed) return;
 
             var settings = WebView.CoreWebView2.Settings;
             settings.AreDefaultContextMenusEnabled = false;
@@ -104,11 +121,10 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(
-                $"Failed to initialize WebView2 runtime:\n{ex.Message}",
-                "CoreSweep Startup Error",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
+            if (_closed) return;
+            WebView.Visibility = Visibility.Collapsed;
+            StartupDetails.Text = ex.Message;
+            ErrorPanel.Visibility = Visibility.Visible;
         }
     }
 }

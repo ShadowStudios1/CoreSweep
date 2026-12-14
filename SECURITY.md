@@ -1,6 +1,6 @@
 # CoreSweep safety policy
 
-Starting with 3.0.1, the installed and portable CoreSweep.exe launchers request administrator privileges through the [Windows application manifest](https://learn.microsoft.com/en-us/windows/win32/sbscs/application-manifests#requestedexecutionlevel). Cancelling elevation prevents startup. This applies to the full application, including cleanup and the optional background monitor. Use only a trusted installation directory and keep the accompanying DLLs and interface files protected from modification. Entering another account’s administrator credentials switches the profile used for settings, app inventory and activity. Setup installs for all users.
+Starting with 3.0.2, the installed and portable CoreSweep.exe launchers request administrator privileges through the [Windows application manifest](https://learn.microsoft.com/en-us/windows/win32/sbscs/application-manifests#requestedexecutionlevel). Cancelling elevation prevents startup. This applies to the full application, including cleanup and the optional background monitor. Use only a trusted installation directory and keep the accompanying DLLs and interface files protected from modification. Entering another account’s administrator credentials switches the profile used for settings, app inventory and activity. Setup installs for all users.
 
 ## What to review before cleanup
 
