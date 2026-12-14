@@ -1,4 +1,6 @@
 using System.IO;
+using System.Reflection;
+using System.Resources;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
@@ -19,6 +21,7 @@ internal static class WindowsIconCheck
         string icon = Path.Combine(installDir, InstallerEngine.WindowsIconFile);
         if (!File.Exists(icon)) throw new IOException("Windows shortcut icon is missing from the installer.");
 
+        VerifyWindowIcon(installDir);
         foreach (uint size in new uint[] { 16, 32, 48, 256 })
         {
             byte[] expected = ReadPixels(icon, size);
@@ -45,6 +48,22 @@ internal static class WindowsIconCheck
         }
         finally { Marshal.ReleaseComObject(shell); }
         Console.WriteLine("Verified Windows executable icons from 16 to 256 pixels and the installed shortcut icon path.");
+    }
+
+    private static void VerifyWindowIcon(string installDir)
+    {
+        var appAssembly = Assembly.Load(File.ReadAllBytes(Path.Combine(installDir, "CoreSweep.dll")));
+        if (appAssembly.GetCustomAttributesData().Any(attribute =>
+            attribute.AttributeType.FullName == "System.Windows.Resources.AssemblyAssociatedContentFileAttribute" &&
+            attribute.ConstructorArguments[0].Value is string path &&
+            path.Replace('\\', '/').Equals("assets/coresweep.ico", StringComparison.OrdinalIgnoreCase)))
+            throw new IOException("The window icon must not depend on an external file.");
+
+        using var resources = appAssembly.GetManifestResourceStream("CoreSweep.g.resources")
+            ?? throw new IOException("No embedded window resources.");
+        using var reader = new ResourceReader(resources);
+        reader.GetResourceData("assets/coresweep.ico", out _, out var data);
+        if (data.Length == 0) throw new IOException("The embedded window icon is empty.");
     }
 
     private static byte[] ReadPixels(string path, uint size)

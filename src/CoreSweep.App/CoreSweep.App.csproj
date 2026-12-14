@@ -25,8 +25,9 @@
 
   <ItemGroup>
     <Resource Include="Assets\CoreSweep.ico" />
-    <Content Include="Assets\CoreSweep.ico" TargetPath="CoreSweep-3.2.ico"
-             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Remove="Assets\CoreSweep.ico" />
+    <None Include="Assets\CoreSweep.ico" TargetPath="CoreSweep-3.2.ico" Visible="false"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
