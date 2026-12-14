@@ -13,6 +13,7 @@ public sealed record InstalledApp(string Id, string Name, string Publisher, stri
     string Scope, bool Shared, [property: JsonIgnore] string Root, [property: JsonIgnore] string Icon,
     [property: JsonIgnore] LaunchTarget? Target)
 {
+    [JsonIgnore] public int IconIndex { get; init; }
     internal string? Registration { get; init; }
     public string? Uninstaller => Target?.File;
     public long? LastLaunch { get; init; }
@@ -53,7 +54,10 @@ internal static class AppCatalog
                 if (key.GetValue("NoRemove") is 1 || (!msi && raw.Length == 0)) continue;
                 var target = Parse(raw, product, msi, elevated);
                 if (target != null && (!IsFixedDisk(target.File) || !File.Exists(target.File))) target = null;
-                string icon = LocalPath(Regex.Replace(Get("DisplayIcon"), @",\s*-?\d+$", ""));
+                var displayIcon = Get("DisplayIcon");
+                var suffix = Regex.Match(displayIcon, @",\s*(-?\d+)$");
+                int.TryParse(suffix.Groups[1].Value, out int index);
+                string icon = LocalPath(suffix.Success ? displayIcon[..suffix.Index] : displayIcon);
                 string root = LocalPath(Get("InstallLocation"));
                 if (root == "" && icon.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
                     root = Path.GetDirectoryName(icon) ?? "";
@@ -64,7 +68,7 @@ internal static class AppCatalog
                 var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key.Name.ToUpperInvariant())));
                 long bytes = key.GetValue("EstimatedSize") is int kb && kb > 0 ? kb * 1024L : 0;
                 list.Add(new(id, name, Get("Publisher"), Get("DisplayVersion"), bytes, scope,
-                    Shared.IsMatch(name), root, icon, target) { Registration = path + @"\" + product });
+                    Shared.IsMatch(name), root, icon, target) { IconIndex = index, Registration = path + @"\" + product });
             }
         }
         return list.OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();

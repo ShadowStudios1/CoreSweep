@@ -5,6 +5,7 @@ Starting with 3.0.2, the installed and portable CoreSweep.exe launchers request 
 ## What to review before cleanup
 
 - A scan creates a point-in-time index. Refresh it after moving files, changing a project or installing updates.
+- Cache cleaner uses specific folder names under known application locations. It rechecks selected folders, user rules, browser protection and running apps before cleaning. A process can still start or change files during cleanup. Keep selected apps closed. App icons are loaded locally from desktop registrations.
 - Suggested cache and build folders can contain local edits. A matching manifest indicates a possible rebuild path, without guaranteeing that everything in the directory can be restored.
 - Name and size matches are leads for comparison. Even byte-identical files may both be required. Copy comparisons never add items to the cleanup plan.
 - Recycle Bin requests for unsupported operations are blocked. Permanent deletion requires confirmation in the app. Back up important data first.
@@ -18,6 +19,8 @@ These checks cannot prevent every race with another program changing the filesys
 Exclusions and up to 100 cleanup records are stored in the current user's roaming application data. Audit records can include file names. WebView2 stores its profile in local application data. Review screenshots, paths and logs before sharing them.
 
 ## Saved scans
+
+The installed uninstaller keeps profile data by default. Selecting snapshots removes the local scan database and its sidecar files. Other switches cover preferences (including CoreSweep’s WebView2 profile), activity and history, and downloaded update files. Files in Recovery and portable UserData are preserved. Review which Windows account is shown before confirming.
 
 Snapshot saving is opt-in. SQLite keeps paths, sizes, timestamps and aggregate counts for the current user under `%LOCALAPPDATA%\CoreSweep\Snapshots`. File names and paths can reveal sensitive information, especially after elevated scans. The database relies on Windows profile access controls and has no separate application-level encryption. Disable saving before indexing confidential locations. Clear snapshots to remove them from the active database. This does not erase independent backups.
 

@@ -4,6 +4,7 @@ import { motion } from 'motion/react';
 import { bridge } from '../lib/bridge';
 import type { AppInventory, AppReview, InstalledApp } from '../types/ipc';
 import { formatBytes, formatNumber } from '../utils/format';
+import { AppLogo, useLogos } from './AppLogo';
 import '../styles/apps.css';
 
 const filters = ['All apps', 'Suggested', 'Recent', 'Unknown', 'Other'] as const;
@@ -54,7 +55,7 @@ function Confirm({ app, review, selected, close, accept }: {
   </dialog>;
 }
 
-export function Apps({ onChanged }: { onChanged: () => void }) {
+export function Apps({ onChanged,canUninstall }: { onChanged: () => void; canUninstall:boolean }) {
   const [data, setData] = useState<AppInventory>({ apps: [], review: null });
   const [busy, setBusy] = useState('Reading installed apps…');
   const [error, setError] = useState('');
@@ -158,6 +159,7 @@ export function Apps({ onChanged }: { onChanged: () => void }) {
     return a.name.localeCompare(b.name);
   });
 
+  const logos = useLogos(visible.slice(0,limit).map(row=>row.app.id));
   return <section className="page apps-page appear" aria-busy={!!busy}>
     <header className="row page-head">
       <div><h1>Apps</h1><p>Review desktop apps, uninstall them and check for leftover files.</p></div>
@@ -166,6 +168,12 @@ export function Apps({ onChanged }: { onChanged: () => void }) {
       <button className="action" title="Move or uninstall eligible apps in Windows" onClick={() => void bridge.tool('installedSettings').catch(e => setError(String(e)))}>Store apps &amp; move</button>
       <button className="action" disabled={!!busy} onClick={refresh}><ArrowClockwise />Refresh</button></div>
     </header>
+    {canUninstall && <section className="self-removal row">
+      <div className="actions"><img src="./coresweep-icon.png" width={30} height={30} alt=""/><div><b>CoreSweep</b><p>Choose whether to keep snapshots, settings and history.</p></div></div>
+      <button className="action" disabled={!!busy || !!review} onClick={()=>void run('Opening uninstall options…',async()=>{
+        if (!await bridge.tool<boolean>('openUninstaller')) throw new Error('Could not open the uninstaller.');
+      })}>Uninstall CoreSweep…</button>
+    </section>}
     {busy && <p role="status" className="app-busy">{busy}</p>}
     {error && <div role="alert">{error}</div>}
     {notice && <div role="status" className="panel mint">{notice}</div>}
@@ -236,7 +244,7 @@ export function Apps({ onChanged }: { onChanged: () => void }) {
         <div className="app-identity">
           <input type="checkbox" aria-label={'Queue ' + a.name} title="Queue for individual review" disabled={a.running && !queue.includes(a.id)} checked={queue.includes(a.id)}
             onChange={e => setQueue(e.target.checked ? [...queue,a.id] : queue.filter(id => id !== a.id))}/>
-          <span className="app-letter" aria-hidden="true">{a.name[0].toUpperCase()}</span>
+          <AppLogo name={a.name} src={logos[a.id]}/>
           <div><b>{a.name}</b><p>{[a.publisher || 'Publisher unknown', a.version, a.scope].filter(Boolean).join(' · ')}</p></div>
         </div>
         <div className={group === 'Suggested' ? 'mint' : ''}>

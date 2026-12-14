@@ -25,6 +25,7 @@ import type {
   StorageNodeDto,
 } from './types/ipc';
 
+const CacheCleaner = lazy(() => import('./components/CacheCleaner'));
 const Library = lazy(() => import('./components/Library'));
 const Snapshots = lazy(() => import('./components/Snapshots'));
 const Apps = lazy(() => import('./components/Apps').then(module => ({ default: module.Apps })));
@@ -135,7 +136,7 @@ export function App() {
     }
   }, [showToast]);
 
-  const handleStartScan = async (path: string, preferMft: boolean, followUp: RemediationGuide[] = [], refresh = false) => {
+  const handleStartScan = async (path: string, preferMft: boolean, followUp: RemediationGuide[] = [], refresh = false, goToCleanup = false) => {
     setView('drives');
     setReport(null);
     setLastScan(null);
@@ -160,6 +161,7 @@ export function App() {
     try {
       const summary = await bridge.scanDrive(path, preferMft, refresh, saveScans);
       setLastScan(summary);
+      if (goToCleanup) setView(current => current === 'drives' ? 'cleaner' : current);
       void bridge.getStatus().then(setStatus).catch(() => {});
       void runAnalysis(false);
     } catch (err) {
@@ -249,6 +251,10 @@ export function App() {
     await handleAddExclusion(c.path, 'PathPrefix', `Excluded from Smart Cleanup (${c.title})`);
   };
 
+  const invalidateScan = () => {
+    setLastScan(null); setReport(null); setSelectedIds(new Set()); setExtraGuides([]);
+    void loadInitial();
+  };
   const handleStartClean = (permanent: boolean) => {
     setCustomDeleteNode(null);
     setPendingPermanent(permanent);
@@ -377,7 +383,15 @@ export function App() {
           )}
 
           {!hostError && view === 'cleaner' && (
-            <SmartCleaner scanned={lastScan?.totalAllocatedBytes ?? 0}
+            <SmartCleaner onCache={()=>setView('cache')} onOverview={()=>setView('drives')}
+              onScan={()=> {
+                const drive = status?.drives.find(d=>d.isSystemDrive) ?? status?.drives[0];
+                if (drive) void handleStartScan(drive.rootPath, drive.supportsNtfsMft && !!status?.isElevated, [], false, true);
+                else setView('drives');
+              }}
+              drive={status?.drives.find(d=>d.isSystemDrive)?.letter ?? status?.drives[0]?.letter}
+              scanning={isScanning} hasScan={!!lastScan}
+              scanned={lastScan?.totalAllocatedBytes ?? 0}
               report={report}
               isAnalyzing={isAnalyzing}
               analyzeProgress={analyzeProgress}
@@ -394,15 +408,14 @@ export function App() {
             />
           )}
 
+          {!hostError && view === 'cache' && (
+            <Suspense fallback={<section className="page" role="status">Opening cache cleaner…</section>}>
+              <CacheCleaner changed={invalidateScan}/>
+            </Suspense>
+          )}
           {!hostError && view === 'apps' && (
             <Suspense fallback={<section className="page" role="status">Loading Apps…</section>}>
-              <Apps onChanged={() => {
-                setLastScan(null);
-                setReport(null);
-                setSelectedIds(new Set());
-                setExtraGuides([]);
-                void loadInitial();
-              }} />
+              <Apps canUninstall={!!status?.canUninstall} onChanged={invalidateScan} />
             </Suspense>
           )}
 
@@ -443,7 +456,7 @@ export function App() {
           onChangePermanent={setPendingPermanent}
           canRecycle={customDeleteNode ? customDeleteNode.fullPath.length < 245 && !/\\Temp$/i.test(customDeleteNode.fullPath)
             : report?.candidates.every(c => !selectedIds.has(c.id) || c.canRecycle) ?? false}
-          targets={customDeleteNode ? [] : report?.candidates.filter(c => selectedIds.has(c.id)).map(c => c.path) ?? []}
+          targets={customDeleteNode ? [] : report?.candidates.filter(c => selectedIds.has(c.id)).map(({title,path,bytes})=>({title,path,bytes})) ?? []}
           customLabel={customDeleteNode ? customDeleteNode.fullPath : undefined}
           progress={cleanProgress}
           result={cleanResult}

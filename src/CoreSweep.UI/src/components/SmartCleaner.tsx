@@ -2,11 +2,18 @@ import { useMemo, useState } from 'react';
 import { ArrowsClockwise, ArrowSquareOut, Broom, ShieldPlus, LockKey, Target, WarningCircle } from '@phosphor-icons/react';
 import type { AnalysisProgressEvent, AnalysisReport, CleanupCandidate } from '../types/ipc';
 import { formatBytes, formatCategoryLabel, formatDate, formatDuration, formatNumber, relativePath } from '../utils/format';
+import { SimpleCleaner } from './SimpleCleaner';
 import { CacheRules } from './CacheRules';
 import { AnimatedBytes } from './AnimatedCounter';
 import { Meter, palette } from './Charts';
 
-interface SmartCleanerProps {
+export interface SmartCleanerProps {
+  onCache: () => void;
+  onOverview: () => void;
+  onScan: () => void;
+  drive?: string;
+  scanning:boolean;
+  hasScan:boolean;
   scanned: number;
   report: AnalysisReport | null;
   isAnalyzing: boolean;
@@ -52,6 +59,7 @@ export function planSpace(items: CleanupCandidate[], target: number): string[] {
 }
 
 export function SmartCleaner(p: SmartCleanerProps) {
+  const [advanced, setAdvanced] = useState(false);
   const [tier, setTier] = useState('');
   const [category, setCategory] = useState('');
   const [search, setSearch] = useState('');
@@ -80,10 +88,13 @@ export function SmartCleaner(p: SmartCleanerProps) {
     </div>
   </section>;
 
+  if (!advanced || !report) return <SimpleCleaner {...p} advanced={()=>setAdvanced(true)}/>;
+
   return <section className="page cleaner appear">
     <div className="row page-head">
-      <div><h1>Cleanup</h1><p>{report ? `${items.length} suggestions · ${formatDuration(report.elapsedMs)} analysis` : 'Check the current scan for suggestions.'}</p></div>
+      <div><h1>Advanced cleanup</h1><p>{report ? `${items.length} suggestions · ${formatDuration(report.elapsedMs)} analysis` : 'Check the current scan for suggestions.'}</p></div>
       <div className="actions">
+        <button className="action" onClick={()=>{reset();setAdvanced(false);}}>Simple view</button>
         {p.canAudit && <button className="action" title="Optional installed-app checks. Administrator mode also runs MSI, DISM and shadow copy checks, which may take a minute."
           onClick={() => { reset(); p.onRunAnalyze(true); }}>Windows audit</button>}
         <button className="action" onClick={() => { reset(); p.onRunAnalyze(false); }}><ArrowsClockwise /> Recheck</button>

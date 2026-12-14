@@ -9,6 +9,7 @@
 @import "./styles/tokens.css";
 @import "./styles/workspace.css";
 @import "./styles/v3.css";
+@import "./styles/cleanup.css";
 
 @layer base {
   html,

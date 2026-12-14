@@ -252,6 +252,7 @@ export interface AuditLogEntry {
 }
 
 export interface AppStatus {
+  canUninstall: boolean;
   isElevated: boolean;
   appVersion: string;
   drives: DriveSummary[];
@@ -259,7 +260,7 @@ export interface AppStatus {
   osVersion: string;
 }
 
-export type AppView = 'drives' | 'explorer' | 'cleaner' | 'apps' | 'exclusions' | 'remediation' | 'audit' | 'snapshots' | 'copies' | 'recovery' | 'monitor';
+export type AppView = 'drives' | 'explorer' | 'cleaner' | 'apps' | 'exclusions' | 'remediation' | 'audit' | 'snapshots' | 'copies' | 'recovery' | 'monitor' | 'cache';
 
 export interface InstalledApp {
   id: string;

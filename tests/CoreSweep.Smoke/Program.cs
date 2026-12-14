@@ -84,6 +84,11 @@ internal static class Program
 
         await WaitFor("!!document.querySelector('form .field')");
         await WaitFor("!!document.querySelector('.update-trigger:enabled')");
+        await Click("[data-view=cleaner]");
+        await WaitFor("!!document.querySelector('.quick-scan')");
+        await Click(".cache-shortcut");
+        await WaitFor("!!document.querySelector('.cache-page[aria-busy=false] .friendly-hero')");
+        await Click("[data-view=drives]");
         await Click(".update-trigger");
         await WaitFor("!!document.querySelector('.update-panel[open] input[type=checkbox]') && document.body.innerText.includes('Check now')");
         await Click(".update-panel .dismiss-update");
@@ -141,11 +146,19 @@ internal static class Program
             await WaitFor("document.querySelectorAll('.cs-row-hover').length === 5");
             await Capture("explorer");
             await Click("nav div:nth-child(3) button");
+            await WaitFor("!!document.querySelector('.choice-group')");
+            await Click(".choice-group > input");
+            await WaitFor("!!document.querySelector('.simple-review:enabled')");
+            await Capture("cleanup");
+            await Click(".simple-review");
+            await WaitFor("!!document.querySelector('[role=dialog]')");
+            await Click("[aria-label='Close modal']");
+            await WaitFor("!document.querySelector('[role=dialog]')");
+            await Click(".advanced");
             await WaitFor("document.querySelectorAll('.candidate').length === 5");
             await Click(".plan button");
             await WaitFor("!!document.querySelector('.simulation')");
             await WaitFor("document.querySelectorAll('.candidate input:checked').length > 0");
-            await Capture("cleanup");
             await Click(".review-bar .primary");
             await WaitFor("!!document.querySelector('[role=dialog]')");
             await Click("[aria-label='Close modal']");
@@ -174,11 +187,11 @@ internal static class Program
             window.Width = 980;
             window.Height = 640;
             await Task.Delay(450);
-            foreach (var i in new[] { 3, 2, 1, 4, 5, 6, 7, 8, 9, 10, 11 })
+            foreach (var i in new[] { 3, 2, 1, 4, 5, 6, 7, 8, 9, 10, 11, 12 })
             {
                 await Click($"nav div:nth-child({i}) button");
                 await Task.Delay(320);
-                if (i == 9)
+                if (i == 10)
                 {
                     await WaitFor("!!document.querySelector('.find-copies')");
                     await Click(".find-copies");
@@ -211,18 +224,28 @@ internal static class Program
                     await Fill("form .field", images);
                     await Click("form button[type=submit]");
                     await WaitFor("!!document.querySelector('.summary-strip')");
-                    await Click("nav div:nth-child(9) button");
+                    await Click("[data-view=copies]");
                     await WaitFor("!!document.querySelector('.find-copies')");
                     await Click(".page .panel .actions button:nth-child(3)");
                     await Click(".find-copies");
                     await WaitFor("document.querySelectorAll('.preview img').length === 2 && !document.body.innerText.includes('Move to recovery')");
                     Console.WriteLine("Visual comparison and thumbnail previews passed.");
                 }
-                if (i == 11) await WaitFor("!!document.querySelector('.save-monitor')");
+                if (i == 12) await WaitFor("!!document.querySelector('.save-monitor')");
                 if (i == 4)
+                {
+                    await WaitFor("!!document.querySelector('.cache-page[aria-busy=false] .friendly-hero')");
+                    await Task.Delay(1000);
+                    Console.WriteLine("Local cache logos and apps shown: " +
+                        await view.ExecuteScriptAsync("['.cache-item .product-logo','.cache-item'].map(s=>document.querySelectorAll(s).length)"));
+                }
+                if (i == 5)
                 {
                     await WaitFor("!!document.querySelector('.apps-page[aria-busy=false]')");
                     await WaitFor("!document.querySelector('.apps-page [role=alert]')");
+                    await Task.Delay(1200);
+                    Console.WriteLine("Local app logos rendered on first page: " +
+                        await view.ExecuteScriptAsync("document.querySelectorAll('.app-item .product-logo').length"));
                     var counts = await view.ExecuteScriptAsync("Array.from(document.querySelectorAll('.app-filters b'), b => Number(b.textContent))");
                     Console.WriteLine("Desktop inventory totals (all, suggested, recent, unknown, other) " + counts);
                 }
@@ -235,7 +258,7 @@ internal static class Program
             await view.ExecuteScriptAsync("""
                 const native = window.chrome.webview.postMessage.bind(window.chrome.webview);
                 window.chrome.webview.postMessage = request => {
-                    if (['getStatus', 'getAuditLog', 'getMonitor'].includes(request.method)) native(request);
+                    if (['getStatus', 'getAuditLog', 'getMonitor', 'appLogos'].includes(request.method)) native(request);
                     else window.pendingSample = request;
                 }
                 """);
@@ -246,17 +269,39 @@ internal static class Program
                 await view.ExecuteScriptAsync("window.pendingSample = null");
                 view.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "response", ok = true, data, id }));
             }
+            // Match only the fixed demo labels to locally registered icons. Sizes and usage are synthetic.
+            var catalog = new CoreSweep.Core.Apps.AppManager(new CoreSweep.Core.Cleaning.CleanupEngine()).Inventory().Apps;
+            string ExampleId(string name) => catalog.FirstOrDefault(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase) ||
+                a.Name.StartsWith(name + " (", StringComparison.OrdinalIgnoreCase))?.Id ?? name;
             object Sample(string name, string publisher, int mb, int? days, bool shared = false) =>
-                new { id = name, name, publisher, version = "2.5", scope = "You", shared, running = false,
+                new { id = ExampleId(name), name, publisher, version = "2.5", scope = "You", shared, running = false,
                     uninstaller = $@"C:\Programs\{name}\uninstall.exe", bytes = mb * 1048576L,
                     lastLaunch = days.HasValue ? DateTimeOffset.Now.AddDays(-days.Value).ToUnixTimeMilliseconds() : (long?)null };
             var first = Sample("Studio Mix", "North Coast", 2136, 176);
             var others = new[] {
-                Sample("Pixel Press", "Printworks", 821, 116), Sample("Lake Notes", "Field Office", 102, 4),
-                Sample("Field Reader", "Field Office", 68, null), Sample("Render Runtime", "North Coast", 94, 300, true),
-                Sample("Paper View", "Printworks", 54, 35), Sample("Lumen Capture", "Light Lab", 241, 1)
+                Sample("Pixel Press", "Printworks", 821, 116), Sample("Google Chrome", "Google LLC", 102, 4),
+                Sample("Microsoft Edge", "Microsoft Corporation", 68, null), Sample("Render Runtime", "North Coast", 94, 300, true),
+                Sample("Paper View", "Printworks", 54, 35), Sample("Microsoft Visual Studio Code", "Microsoft Corporation", 241, 1)
             };
-            await Click("nav div:nth-child(4) button");
+            object Cache(string name, string category, int mb, string? blocked = null) =>
+                new { name, category, blocked, folders = new[] { new { id = ExampleId(name), path = @"C:\Demo\" + name + @"\Cache",
+                    bytes = mb * 1048576L, files = mb * 5, source = "Cache" } } };
+            await Click("[data-view=cache]");
+            await Respond("scanAppCaches", new { skipped = 0, apps = new[] {
+                Cache("Microsoft Visual Studio Code","Development",828), Cache("Discord","Messaging",421),
+                Cache("Microsoft Edge","Browser",305,"Close this app and refresh."), Cache("Google Chrome","Browser",125) } });
+            await WaitFor("document.querySelectorAll('.cache-item').length === 4 && !!document.querySelector('.cache-row input:disabled')");
+            await Click(".cache-tools button");
+            await WaitFor("document.querySelectorAll('.cache-row input:checked').length === 3");
+            await Capture("cache");
+            await Click(".cache-review");
+            await WaitFor("!!document.querySelector('.cache-dialog[open] .primary')");
+            await Click(".cache-dialog .primary");
+            await WaitFor("window.pendingSample?.method === 'cleanAppCaches' && window.pendingSample.payload.ids.length === 3 && !window.pendingSample.payload.permanent");
+            await Respond("cleanAppCaches",new { succeededItemCount = 3, permanentDelete = false, outcomes = Array.Empty<object>() });
+            await Respond("scanAppCaches",new { skipped = 0, apps = Array.Empty<object>() });
+            await WaitFor("!!document.querySelector('.cache-receipt') && !document.querySelector('.cache-dialog[open]')");
+            await Click("[data-view=apps]");
             await Respond("getApps", new { apps = others.Prepend(first), review = (object?)null });
             await WaitFor("document.querySelectorAll('.app-item').length === 7 && document.body.innerText.includes('2 suggested')");
             await Capture("apps");

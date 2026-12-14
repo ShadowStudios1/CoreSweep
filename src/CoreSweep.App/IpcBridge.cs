@@ -35,6 +35,7 @@ public sealed class IpcBridge : IDisposable
     private readonly CopyFinder _copies;
     private volatile CancellationTokenSource? _comparison;
     private readonly AppManager _apps;
+    private readonly AppCaches _caches = new();
     private readonly AuditLogService _auditLog = new();
     private readonly SemaphoreSlim _mutation = new(1, 1);
     private readonly UpdateService _updates;
@@ -107,6 +108,7 @@ public sealed class IpcBridge : IDisposable
                 or "scanDrive" or "analyze" or "executeClean" or "deleteCustomPath"
                 or "addExclusion" or "removeExclusion" or "updateShields"
                 or "findCopies" or "holdCopy" or "releaseCopy" or "recovery" or "previewCopy"
+                or "scanAppCaches" or "cleanAppCaches" or "appLogos" or "openUninstaller"
                 or "configureMonitor" or "footprint" or "getApps" or "startUninstall" or "scanLeftovers" or "recycleLeftovers" or "dismissReview";
             if (exclusive) await _mutation.WaitAsync().ConfigureAwait(false);
             try
@@ -134,6 +136,11 @@ public sealed class IpcBridge : IDisposable
                         payload.GetProperty("recycle").GetBoolean(), _exclusionService.GetConfig()),
                     "footprint" => _apps.Measure(payload.GetProperty("id").GetString() ?? ""),
                     "installedSettings" => OpenInstalledApps(),
+                    "scanAppCaches" => _caches.Scan(_exclusionService.GetConfig()),
+                    "cleanAppCaches" => CleanCaches(payload),
+                    "appLogos" => AppLogos.Read(payload.GetProperty("ids").Deserialize<string[]>() ?? [],
+                        id => _apps.Icon(id) ?? _caches.Icon(id)),
+                    "openUninstaller" => SelfRemoval.Open(),
                     "getApps" => _apps.Inventory(),
                     "startUninstall" => _apps.Start(payload.GetProperty("id").GetString() ?? ""),
                     "scanLeftovers" => _apps.Check(_exclusionService.GetConfig()),
@@ -182,6 +189,15 @@ public sealed class IpcBridge : IDisposable
         {
             SendResponse(reqId, false, null, ex.Message);
         }
+    }
+
+    private CleanExecutionResult CleanCaches(JsonElement payload)
+    {
+        var result = _caches.Clean(payload.GetProperty("ids").Deserialize<string[]>() ?? [],
+            payload.GetProperty("permanent").GetBoolean(), _exclusionService.GetConfig(), _cleanupEngine,
+            progress => SendEvent("cleanProgress", progress));
+        _lastReport = null;
+        return result;
     }
 
     private static bool OpenInstalledApps()
@@ -250,6 +266,7 @@ public sealed class IpcBridge : IDisposable
 
     private object GetStatus() => new
     {
+        canUninstall = SelfRemoval.Available,
         isElevated = ScanService.IsProcessElevated(),
         appVersion = typeof(IpcBridge).Assembly.GetName().Version?.ToString(3),
         drives = _scanService.GetDrives(),

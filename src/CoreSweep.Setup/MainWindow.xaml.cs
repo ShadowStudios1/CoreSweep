@@ -40,7 +40,14 @@ public partial class MainWindow : Window
             SubtitleText.Text = "Remove CoreSweep from your computer";
             ConfigurePanel.Visibility = Visibility.Collapsed;
             UninstallPanel.Visibility = Visibility.Visible;
-            UninstallPathDesc.Text = $"Removing installation from: {_installedDir}";
+            Height = Math.Min(605, SystemParameters.WorkArea.Height);
+            UninstallPathDesc.Text = $"CoreSweep will close and remove the app and its shortcuts for all users. Installed in {_installedDir}";
+            ProfileNote.Text = $"Only checked data is erased. Profile data applies to {Environment.UserName}.";
+            if (File.Exists(Path.Combine(_installedDir, "portable.flag")))
+            {
+                RemoveSnapshots.IsEnabled = RemovePreferences.IsEnabled = RemoveHistory.IsEnabled = false;
+                ProfileNote.Text = "This installation uses portable data. Your UserData folder will stay in place.";
+            }
             ActionBtn.Content = "Uninstall";
             ActionBtn.Style = (Style)FindResource("DangerBtn");
         }
@@ -162,11 +169,13 @@ public partial class MainWindow : Window
             if (_uninstallMode)
             {
                 ProgressHeading.Text = "Uninstalling CoreSweep...";
-                await _engine.UninstallAsync(_installedDir, RemoveUserDataCheck.IsChecked == true, progress);
+                var options = new RemovalOptions(RemoveSnapshots.IsChecked == true, RemovePreferences.IsChecked == true,
+                    RemoveHistory.IsChecked == true, RemoveDownloads.IsChecked == true);
+                await _engine.UninstallAsync(_installedDir, options, progress);
                 ProgressPanel.Visibility = Visibility.Collapsed;
                 CompletePanel.Visibility = Visibility.Visible;
                 CompleteTitle.Text = "CoreSweep Uninstalled";
-                CompleteDetail.Text = "CoreSweep has been removed. The running uninstaller may remain until restart.";
+                CompleteDetail.Text = "CoreSweep was removed. Unchecked data and files in Recovery were preserved. The uninstaller may remain until restart.";
             }
             else
             {

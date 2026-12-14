@@ -15,7 +15,7 @@
 
 ![CoreSweep overview showing file types, age bands, cleanup estimates and possible copies](docs/images/overview.png)
 
-CoreSweep 3.0.2 builds a local index of a drive or folder. Search, charts and cleanup suggestions share that index. Start with a project, explore an entire disk or work backward from a space target.
+CoreSweep 3.1.0 helps you see what uses space and choose what to remove. Scan a drive or folder for cleanup suggestions, or open Cache cleaner to check supported apps without a drive scan. Search, charts and cleanup suggestions share the local scan index.
 
 ## Install or update
 
@@ -23,6 +23,7 @@ CoreSweep 3.0.2 builds a local index of a drive or folder. Search, charts and cl
 
 - **Install** by running `CoreSweep-Setup.exe` from a trusted build. Setup requests administrator access for the machine-wide installation.
 - **Update or repair** by running the new setup from outside the installation folder. Setup detects an existing installation, stages files and keeps backups during replacement. Exclusions and cleanup history stay in your profile. If you use 2.1.0 or earlier, run the new installer once to get automatic checks.
+- **Uninstall** from **Apps → Uninstall CoreSweep…**, from Windows Installed apps or from the Start menu if you installed shortcuts. All four removal options start unchecked. You can separately erase saved snapshots, settings and exclusions, history and activity records, or downloaded updates. Profile choices apply to the account shown. Files held in Recovery are always kept. Restore them before uninstalling if you need them.
 - **Run portable** by extracting the entire ZIP. For isolated preferences, create an empty `portable.flag` next to `CoreSweep.exe` before opening it. Keep the `UserData` folder when upgrading. It includes held files. Isolated mode starts with automatic updates off.
 - **Administrator access is required at launch.** Open the shortcut or portable executable normally. Approve the Windows prompt if shown. Cancelling stops startup. Direct NTFS scanning is selected by default for eligible whole drives. Individual folders and unsupported drives use parallel folder reads. If you supply another administrator’s credentials, the app uses that account’s profile.
 
@@ -79,11 +80,23 @@ Choose a drive or browse to a folder. The overview groups file sizes by type and
 - Rank folders by their entire subtree or by files stored directly inside each folder.
 - Inspect possible copies, unfinished downloads and older archives. **Compare contents** reads the two selected local files in 64 KiB blocks and stops at the first difference. Neither file is selected for removal.
 
-### Start with a space target
+### Free up space
 
-Enter a size in GB and select **Suggest a plan**. CoreSweep considers recommended items first, then rebuildable outputs. Within each group it favors older items and looks for a smaller final item that closes the gap. Inspect the projected size, rebuild impact and files before confirming. **Inspect more caches** supports exact folder name lists shared as plain text. These rules can only display matches in the existing index.
+Open **Cleanup** and scan the suggested drive or choose another location. Use **Select recommended** when available, or expand a group to pick individual items. Review the names, paths, sizes and removal method before confirming. Keep project files if you’re unsure how to rebuild them.
 
-![Cleanup showing a one-gigabyte target, four selected build outputs and the review button](docs/images/cleanup.png)
+![Cleanup with grouped choices, selection totals and a review button](docs/images/cleanup.png)
+
+### Clear caches by app
+
+Open **Cache cleaner** without a drive scan. Search for an app, select it or expand its folders, then choose **Review cleanup**. Close running apps and refresh the list. Protected browsers may require their own cleanup menu. The Recycle Bin is the default. Empty it later to reclaim the space. Some apps take longer to open while they rebuild caches.
+
+![Cache cleaner with example sizes, app icons, folder controls and a protected app](docs/images/cache.png)
+
+**Apps** and **Cache cleaner** use locally registered icons when available and an initial otherwise. Screenshots use sample data. The [supported cache locations](src/CoreSweep.Core/Apps/AppCaches.cs) include Chromium browsers, Firefox, Discord, VS Code and other desktop apps. Only known cache folders with measurable files appear.
+
+### Advanced cleanup
+
+Choose **Advanced** after scanning. Enter a size in GB and select **Suggest a plan**. CoreSweep considers recommended items first, then rebuildable outputs. Within each group it favors older items and looks for a smaller final item that closes the gap. Inspect the projected size, rebuild impact and files before confirming. **Inspect more caches** supports exact folder name lists shared as plain text. These rules can only display matches in the existing index.
 
 | Signal | How CoreSweep uses it |
 | --- | --- |

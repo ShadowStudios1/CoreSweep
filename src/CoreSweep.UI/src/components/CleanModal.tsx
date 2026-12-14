@@ -13,7 +13,7 @@ interface CleanModalProps {
   permanentDelete: boolean;
   onChangePermanent: (permanent: boolean) => void;
   canRecycle: boolean;
-  targets: string[];
+  targets: {title:string;path:string;bytes:number}[];
   customLabel?: string;
   progress: CleanProgressEvent | null;
   result: CleanExecutionResult | null;
@@ -98,7 +98,7 @@ export function CleanModal({
                 <>
                   <div className="rounded-xl bg-[#0b0e14] border border-slate-200/[0.08] p-4 space-y-2">
                     <div className="flex items-center justify-between text-[13px]">
-                      <span className="text-slate-400">Target</span>
+                      <span className="text-slate-400">Your selection</span>
                       <span className="font-semibold text-[#edf2f7] break-all text-right max-w-[80%]">
                         {customLabel ?? `${itemCount} selected items`}
                       </span>
@@ -110,15 +110,18 @@ export function CleanModal({
                       </span>
                     </div>
                     <div className="flex items-center justify-between text-[13px]">
-                      <span className="text-slate-400">Deletion Method</span>
+                      <span className="text-slate-400">How to remove</span>
                       <span className={permanentDelete ? 'text-rose-300 font-medium' : 'text-slate-200'}>
-                        {permanentDelete ? 'Permanent Delete (Bypasses Recycle Bin)' : 'Move to Recycle Bin'}
+                        {permanentDelete ? 'Delete permanently' : 'Move to Recycle Bin'}
                       </span>
                     </div>
                   </div>
 
                   {targets.length > 0 && <ul className="max-h-32 overflow-y-auto text-xs text-slate-300 space-y-2 break-all">
-                    {targets.map((path, i) => <li key={i}>{path}</li>)}
+                    {targets.map(({title,path,bytes}) => <li key={path}>
+                      <b>{title} · {formatBytes(bytes)}</b>
+                      <p className="text-slate-400">{path}</p>
+                    </li>)}
                   </ul>}
                   <label className="flex gap-3 items-center text-sm">
                     <input type="checkbox" className="accent-rose-400" checked={permanentDelete} disabled={!canRecycle}

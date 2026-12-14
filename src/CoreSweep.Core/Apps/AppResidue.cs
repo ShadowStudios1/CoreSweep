@@ -89,7 +89,7 @@ internal static class AppResidue
         return results;
     }
 
-    private static AppFolder? Measure(string path, string source, ExclusionConfig exclusions)
+    internal static AppFolder? Measure(string path, string source, ExclusionConfig exclusions)
     {
         if (!SafetyGuard.ValidateDeletionTarget(path, false, exclusions).IsAllowed ||
             SafetyGuard.InspectProtectionStatus(path).IsProtected) return null;
@@ -107,7 +107,7 @@ internal static class AppResidue
                 hash.AppendData(BitConverter.GetBytes(dir.LastWriteTimeUtc.Ticks));
                 foreach (var entry in dir.EnumerateFileSystemInfos())
                 {
-                    if ((entry.Attributes & FileAttributes.ReparsePoint) != 0 ||
+                    if ((entry.Attributes & (FileAttributes.ReparsePoint | FileAttributes.Offline)) != 0 ||
                         SafetyGuard.InspectProtectionStatus(entry.FullName).IsProtected ||
                         SafetyGuard.IsExcludedByUserRules(entry.FullName, exclusions)) return null;
                     hash.AppendData(Encoding.Unicode.GetBytes(entry.FullName));

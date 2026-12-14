@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Command, Palette, Copy, Pulse, Archive, SidebarSimple, ChartLineUp, AppWindow, Broom, ClockCounterClockwise, FolderOpen, HardDrives, ShieldCheck, Wrench } from '@phosphor-icons/react';
+import { Command, Palette, Stack, Copy, Pulse, Archive, SidebarSimple, ChartLineUp, AppWindow, Broom, ClockCounterClockwise, FolderOpen, HardDrives, ShieldCheck, Wrench } from '@phosphor-icons/react';
 import { motion } from 'motion/react';
 import type { AppView } from '../types/ipc';
 import { UpdatePanel } from './UpdatePanel';
@@ -44,11 +44,12 @@ export function Sidebar(p: SidebarProps) {
       localStorage.setItem(key, String(value));
     }
   }, [prefs]);
-  const hindi = ['भंडारण', 'फ़ाइलें', 'सफ़ाई', 'ऐप्स', 'सुरक्षा', 'सहायता', 'सफ़ाई इतिहास', 'स्नैपशॉट', 'प्रतिलिपियाँ', 'रिकवरी', 'गतिविधि'];
+  const hindi = ['भंडारण', 'फ़ाइलें', 'सफ़ाई', 'कैश', 'ऐप्स', 'सुरक्षा', 'सहायता', 'सफ़ाई इतिहास', 'स्नैपशॉट', 'प्रतिलिपियाँ', 'रिकवरी', 'गतिविधि'];
   const entries: [AppView, string, typeof HardDrives, string?][] = [
     ['drives', 'Overview', HardDrives],
     ['explorer', 'Explorer', FolderOpen],
     ['cleaner', 'Cleanup', Broom, p.reclaimableBytes ? formatBytes(p.reclaimableBytes, 1) : ''],
+    ['cache', 'Cache cleaner', Stack],
     ['apps', 'Apps', AppWindow],
     ['exclusions', 'Protection', ShieldCheck, p.exclusionCount ? String(p.exclusionCount) : ''],
     ['remediation', 'Guided fixes', Wrench, p.manualGuideCount ? String(p.manualGuideCount) : ''],
@@ -58,7 +59,7 @@ export function Sidebar(p: SidebarProps) {
     ['recovery', 'Recovery', Archive],
     ['monitor', 'Activity', Pulse],
   ];
-  const disabledView = (id: AppView) => !p.hasScan && ['explorer','cleaner','copies'].includes(id);
+  const disabledView = (id: AppView) => !p.hasScan && ['explorer','copies'].includes(id);
   const filtered = entries.filter(([id,label],i) => !disabledView(id) &&
     (label + ' ' + hindi[i]).toLowerCase().includes(query.toLowerCase()));
   function navigate(id: AppView) { dialog.current?.close(); p.onNavigate(id); }
@@ -70,8 +71,8 @@ export function Sidebar(p: SidebarProps) {
         const active = id === p.activeView;
         const disabled = disabledView(id);
         return <div key={id}>
-          {(i === 0 || i === 4 || i === 8) && <h2>{i === 0 ? 'Workspace' : i === 4 ? 'Manage' : 'Library'}</h2>}
-          <button aria-current={active ? 'page' : undefined} disabled={disabled}
+          {(i === 0 || i === 5 || i === 9) && <h2>{i === 0 ? 'Workspace' : i === 5 ? 'Manage' : 'Library'}</h2>}
+          <button data-view={id} aria-current={active ? 'page' : undefined} disabled={disabled}
             title={disabled ? 'Scan a drive or folder first' : label} onClick={() => p.onNavigate(id)}>
             {active && <motion.span layoutId="active-view" className="rail-active" transition={{ type: 'spring', bounce: 0.1, duration: 0.32 }} />}
             <Icon size={19} weight={active ? 'fill' : 'regular'} /><span>{prefs.hindi ? hindi[i] : label}</span>

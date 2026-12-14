@@ -3,6 +3,9 @@ using System.Security.Cryptography;
 using CoreSweep.Setup;
 using CoreSweep.Core.Scanning;
 
+UninstallerWindowCheck.Verify();
+if (args is ["--uninstall-ui-test"]) return;
+
 // Exercise the embedded payload in a disposable directory without modifying an installation.
 if (args is not [var assemblyPath, var directory, var setup])
     throw new ArgumentException("Provide the packaged assembly, portable folder and setup executable.");

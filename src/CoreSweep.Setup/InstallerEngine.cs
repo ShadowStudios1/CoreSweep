@@ -87,6 +87,9 @@ public sealed class InstallerEngine
                 if (opts.CreateStartMenuShortcut)
                     CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu),
                         "Programs", "CoreSweep.lnk"), mainExe, installDir, "CoreSweep");
+                if (opts.CreateStartMenuShortcut)
+                    CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu),
+                        "Programs", "Uninstall CoreSweep.lnk"), uninstallerPath, installDir, "Uninstall CoreSweep");
                 if (opts.CreateDesktopShortcut)
                     CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),
                         "CoreSweep.lnk"), mainExe, installDir, "CoreSweep");
@@ -167,7 +170,7 @@ public sealed class InstallerEngine
         return totalBytes;
     }
 
-    public async Task UninstallAsync(string installDir, bool removeUserData, IProgress<(int Pct, string Status)> progress)
+    public async Task UninstallAsync(string installDir, RemovalOptions options, IProgress<(int Pct, string Status)> progress)
     {
         await Task.Run(() =>
         {
@@ -179,7 +182,10 @@ public sealed class InstallerEngine
             var installed = PayloadUpdate.OwnedPaths(archive, fullDir).ToList();
             StopRunningApp(fullDir);
 
+            progress.Report((20, "Removing the saved data you selected..."));
+            ProfileRemoval.Apply(options);
             progress.Report((30, "Removing Windows shortcuts..."));
+            TryDeleteFile(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu), "Programs", "Uninstall CoreSweep.lnk"));
             TryDeleteFile(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu), "Programs", "CoreSweep.lnk"));
             TryDeleteFile(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "CoreSweep.lnk"));
             TryDeleteFile(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "Programs", "CoreSweep.lnk"));
@@ -199,18 +205,6 @@ public sealed class InstallerEngine
             {
                 try { if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir); }
                 catch (IOException) { }
-            }
-
-            if (removeUserData)
-            {
-                progress.Report((90, "Clearing saved exclusions, audit logs & WebView2 cache..."));
-                TryDeleteDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "CoreSweep"));
-                string local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CoreSweep");
-                // Recovery contains original user files. Never recursively remove the whole profile.
-                foreach (string child in new[] { "WebView2", "Snapshots" })
-                    TryDeleteDirectory(Path.Combine(local, child));
-                foreach (string child in new[] { "activity.json", "monitor.json", "observer.pid", "observer.pid.lock", "journal.json", "catalog.json" })
-                    TryDeleteFile(Path.Combine(local, child));
             }
 
             progress.Report((100, "CoreSweep has been uninstalled."));
@@ -273,15 +267,6 @@ public sealed class InstallerEngine
                 File.SetAttributes(path, FileAttributes.Normal);
                 File.Delete(path);
             }
-        }
-        catch { }
-    }
-
-    private static void TryDeleteDirectory(string path)
-    {
-        try
-        {
-            if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
         }
         catch { }
     }

@@ -33,6 +33,12 @@ public sealed class AppManager
 
     public AppInventory Inventory() => new(_apps = _load(), _review);
 
+    public (string Path, int Index)? Icon(string id)
+    {
+        var app = _apps.FirstOrDefault(a => a.Id == id);
+        return app == null ? null : (app.Icon, app.IconIndex);
+    }
+
     public object Measure(string id)
     {
         var app = _apps.Single(a => a.Id == id);
