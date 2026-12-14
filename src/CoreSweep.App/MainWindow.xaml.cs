@@ -18,12 +18,14 @@ public partial class MainWindow : Window
     private IpcBridge? _bridge;
 
     private readonly bool _scheduleUpdates;
+    private readonly string? _testProfile;
 
     public MainWindow() : this(true) { }
 
-    public MainWindow(bool scheduleUpdates)
+    public MainWindow(bool scheduleUpdates, string? testProfile = null)
     {
         _scheduleUpdates = scheduleUpdates;
+        _testProfile = testProfile;
         Closed += (_, _) => _bridge?.Dispose();
         InitializeComponent();
         SourceInitialized += OnSourceInitialized;
@@ -71,7 +73,8 @@ public partial class MainWindow : Window
             WebView.CoreWebView2.NavigationStarting += (_, args) =>
                 args.Cancel = args.Uri != "https://coresweep.local/index.html";
             WebView.CoreWebView2.NewWindowRequested += (_, args) => args.Handled = true;
-            _bridge = new IpcBridge(WebView.CoreWebView2, Dispatcher, _scheduleUpdates);
+            _bridge = new IpcBridge(WebView.CoreWebView2, Dispatcher, _scheduleUpdates,
+                Path.Combine(_testProfile ?? Path.GetDirectoryName(userDataFolder)!, "Snapshots"));
             WebView.CoreWebView2.WebMessageReceived += _bridge.OnWebMessageReceived;
 
             string wwwroot = Path.Combine(AppContext.BaseDirectory, "wwwroot");

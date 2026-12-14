@@ -1,4 +1,4 @@
-import { AppWindow, Broom, ClockCounterClockwise, FolderOpen, HardDrives, ShieldCheck, Wrench } from '@phosphor-icons/react';
+import { ChartLineUp, AppWindow, Broom, ClockCounterClockwise, FolderOpen, HardDrives, ShieldCheck, Wrench } from '@phosphor-icons/react';
 import { motion } from 'motion/react';
 import type { AppView } from '../types/ipc';
 import { UpdatePanel } from './UpdatePanel';
@@ -23,7 +23,8 @@ export function Sidebar(p: SidebarProps) {
     ['apps', 'Apps', AppWindow],
     ['exclusions', 'Protection', ShieldCheck, p.exclusionCount ? String(p.exclusionCount) : ''],
     ['remediation', 'Guided fixes', Wrench, p.manualGuideCount ? String(p.manualGuideCount) : ''],
-    ['audit', 'History', ClockCounterClockwise],
+    ['audit', 'Cleanup log', ClockCounterClockwise],
+    ['snapshots', 'Snapshots', ChartLineUp],
   ];
   return <aside className="rail">
     <header><img src="./coresweep-icon.png" width="39" height="39" alt="" />CoreSweep</header>

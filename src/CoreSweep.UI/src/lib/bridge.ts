@@ -9,6 +9,8 @@ import type {
   CleanExecutionResult,
   CleanProgressEvent,
   DriveScanSummary,
+  SavedIndex,
+  SavedMatch,
   ExclusionConfig,
   ScanProgressEvent,
   SearchFilters,
@@ -142,8 +144,12 @@ class CoreSweepBridge {
     return this.invoke('chooseFolder');
   }
 
-  public scanDrive(path: string, preferMft = true): Promise<DriveScanSummary> {
-    return this.invoke<DriveScanSummary>('scanDrive', { path, preferMft });
+  getSnapshots() { return this.invoke<SavedIndex>('getSnapshots'); }
+  clearSnapshots() { return this.invoke<SavedIndex>('clearSnapshots'); }
+  searchSnapshot(id: string, query: string) { return this.invoke<SavedMatch[]>('searchSnapshot', { id, query }); }
+
+  public scanDrive(path: string, preferMft = true, refresh = false, save = false): Promise<DriveScanSummary> {
+    return this.invoke<DriveScanSummary>('scanDrive', { path, preferMft, refresh, save });
   }
 
   public cancelScan(): Promise<{ cancelled: boolean }> {

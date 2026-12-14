@@ -47,7 +47,30 @@ export interface StorageNodeDto {
   hasChildren: boolean;
 }
 
+export interface ScanPoint {
+  id: string;
+  root: string;
+  engine: string;
+  at: number;
+  bytes: number;
+  files: number;
+  directories: number;
+  denied: number;
+  completeBreakdown: boolean;
+  types: SpaceBucket[];
+  children: SpaceBucket[];
+}
+export interface SavedIndex { points: ScanPoint[]; indexed: number; diskBytes: number }
+export interface SavedMatch { path: string; bytes: number; directory: boolean }
+
 export interface DriveScanSummary {
+  refreshMode: string;
+  foldersRead: number;
+  foldersReused: number;
+  tracking: boolean;
+  saved: boolean;
+  saveMs: number;
+  storageWarning: string | null;
   scanId: string;
   rootPath: string;
   engineUsed: string;
@@ -236,7 +259,7 @@ export interface AppStatus {
   osVersion: string;
 }
 
-export type AppView = 'drives' | 'explorer' | 'cleaner' | 'apps' | 'exclusions' | 'remediation' | 'audit';
+export type AppView = 'drives' | 'explorer' | 'cleaner' | 'apps' | 'exclusions' | 'remediation' | 'audit' | 'snapshots';
 
 export interface InstalledApp {
   id: string;

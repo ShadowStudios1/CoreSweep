@@ -162,3 +162,15 @@ input.field::placeholder { color: #899ab0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition-duration: 0s !important; }
 }
+
+.index-bar { padding: 13px 16px; border-radius: 12px; background: #13212c; margin-bottom: 18px; font-size: 12px; color: var(--ink); }
+.index-bar label { font-weight: 650; cursor: pointer; }
+.index-bar p { margin-top: 3px; }
+.index-bar .actions { flex-wrap: wrap; }
+.index-bar .text-link { padding-inline: 6px; }
+.rail nav { min-height: 0; overflow: auto; }
+.rail footer, .rail header { flex-shrink: 0; }
+@media (max-height: 740px) {
+  .rail nav button { padding-block: 8px; }
+  .rail nav h2 { margin-top: 14px; }
+}

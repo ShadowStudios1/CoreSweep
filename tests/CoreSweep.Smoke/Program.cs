@@ -14,7 +14,7 @@ internal static class Program
         var profile = Directory.CreateTempSubdirectory("CoreSweep-WebTest-");
         Environment.SetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER", profile.FullName);
         var application = new Application();
-        var window = new MainWindow(scheduleUpdates: false)
+        var window = new MainWindow(scheduleUpdates: false, testProfile: profile.FullName)
         {
             WindowStartupLocation = WindowStartupLocation.Manual, Left = -4000, Top = 0,
             ShowInTaskbar = false, ShowActivated = false, Width = 1330, Height = 950
@@ -109,6 +109,7 @@ internal static class Program
             Add("Projects/Tools/target/debug.pdb", 244, 103);
             for (int i = 0; i < 210; i++) Add($"Design/Notes/Shot-{i}.txt", 0, i + 1);
 
+            await Click(".save-scans");
             await Fill("form .field", sample);
             await Click("form button[type=submit]");
             await WaitFor("!!document.querySelector('.summary-strip') && !document.body.innerText.includes('Checking…')");
@@ -132,10 +133,31 @@ internal static class Program
             await WaitFor("!!document.querySelector('[role=dialog]')");
             await Click("[aria-label='Close modal']");
             await WaitFor("!document.querySelector('[role=dialog]')");
+            await Click("nav div:nth-child(1) button");
+            await WaitFor("!!document.querySelector('.refresh-scan:enabled')");
+            Add("Footage/Final cut.mov", 740, 2);
+            await Click(".refresh-scan");
+            await WaitFor("document.body.innerText.includes('Incremental refresh') && !!document.querySelector('.refresh-scan:enabled')");
+            await Click(".open-snapshots");
+            await WaitFor("!!document.querySelector('.history-chart') && document.body.innerText.includes('Footage')");
+            // The fixture lives in a random profile path. Use a stable demonstration label in public screenshots.
+            await view.ExecuteScriptAsync("""
+                document.querySelector('.history-location option').textContent = 'D:\\Projects\\Studio · Parallel folders';
+                const subtitle = document.querySelector('.index-search p');
+                subtitle.textContent = 'D:\\Projects\\Studio · ' + subtitle.textContent.split(' · ').slice(1).join(' · ');
+                """);
+            await Capture("snapshots");
+            await Fill(".index-search input", "Final cut");
+            await Click(".index-search button");
+            await WaitFor("document.querySelectorAll('.saved-match').length === 1");
+            await Click(".snapshots .index-bar .text-link");
+            await Click(".snapshots .action.danger");
+            await WaitFor("document.body.innerText.includes('Start a storage history')");
+            Console.WriteLine("Incremental refresh, snapshot history, offline search and clearing passed.");
             window.Width = 980;
             window.Height = 640;
             await Task.Delay(450);
-            foreach (var i in new[] { 3, 2, 1, 4, 5, 6, 7 })
+            foreach (var i in new[] { 3, 2, 1, 4, 5, 6, 7, 8 })
             {
                 await Click($"nav div:nth-child({i}) button");
                 await Task.Delay(320);

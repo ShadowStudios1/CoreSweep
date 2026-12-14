@@ -80,6 +80,13 @@ public sealed class DriveScanSummary
     public long AccessDeniedCount { get; init; }
     public long ElapsedMs { get; init; }
     public int RootNodeId { get; init; }
+    public long SaveMs { get; internal set; }
+    public string RefreshMode { get; init; } = "Full scan";
+    public int FoldersRead { get; init; }
+    public int FoldersReused { get; init; }
+    public bool Tracking { get; init; }
+    public string? StorageWarning { get; internal set; }
+    public bool Saved { get; internal set; }
     public List<StorageNodeDto> TopChildren { get; init; } = [];
     public List<StorageNodeDto> LargestFiles { get; init; } = [];
     public List<SpaceBucket> FileTypes { get; init; } = [];

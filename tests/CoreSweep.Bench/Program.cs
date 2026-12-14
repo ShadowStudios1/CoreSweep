@@ -6,7 +6,7 @@ using CoreSweep.Core.Scanning;
 
 if (args is ["--profile", var target])
 {
-    var service = new ScanService();
+    using var service = new ScanService();
     long before = GC.GetTotalAllocatedBytes(true);
     var summary = service.ScanDriveOrFolder(target, "profile");
     var report = new IntelligentAnalyzer().Analyze(service.CurrentTree!, new(), summary.IsElevated);
@@ -16,6 +16,14 @@ if (args is ["--profile", var target])
     if (summary.TotalFiles != summary.FileTypes.Sum(g => g.Files) ||
         summary.TotalAllocatedBytes != summary.AgeBands.Sum(g => g.Bytes))
         throw new InvalidDataException("Totals differ from profile.");
+    if (summary.Tracking)
+    {
+        for (int pass = 1; pass <= 3; pass++)
+        {
+            var refreshed = service.ScanDriveOrFolder(target, $"refresh-{pass}", false, refresh: true);
+            Console.WriteLine($"{refreshed.RefreshMode}: {refreshed.ElapsedMs} ms, {refreshed.FoldersRead:N0} read / {refreshed.FoldersReused:N0} reused, {refreshed.TotalFiles:N0} files");
+        }
+    }
     GC.KeepAlive(service);
     return;
 }

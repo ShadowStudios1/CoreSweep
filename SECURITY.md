@@ -17,6 +17,12 @@ These checks cannot prevent every race with another program changing the filesys
 
 Exclusions and up to 100 cleanup records are stored in the current user's roaming application data. Audit records can include file names. WebView2 stores its profile in local application data. Review screenshots, paths and logs before sharing them.
 
+## Saved scans
+
+Snapshot saving is opt-in. SQLite keeps paths, sizes, timestamps and aggregate counts for the current user under `%LOCALAPPDATA%\CoreSweep\Snapshots`. File names and paths can reveal sensitive information, especially after elevated scans. The database relies on Windows profile access controls and has no separate application-level encryption. Disable saving before indexing confidential locations. Clear snapshots to remove them from the active database. This does not erase independent backups.
+
+Saved results never become a cleanup plan or a live tree. A full scan is available when recent filesystem changes, inaccessible items or hard links make comparisons uncertain.
+
 ## Updates
 
 The native updater trusts the public ShadowStudios1/CoreSweep GitHub repository and GitHub’s HTTPS infrastructure. It accepts newer stable three-part version tags only. Setup must match the fixed repository asset URL, size, GitHub SHA-256 digest, expected product metadata and release version. Verification is repeated on cached files, and the file stays read-locked through launch. A digest from the release host cannot independently authenticate the publisher. Protect repository write access and release tags accordingly.

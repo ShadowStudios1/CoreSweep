@@ -13,7 +13,10 @@ interface DriveOverviewProps {
   scanProgress: ScanProgressEvent | null;
   lastScan: DriveScanSummary | null;
   report: AnalysisReport | null;
-  onStartScan: (path: string, preferMft: boolean) => void;
+  onStartScan: (path: string, preferMft: boolean, refresh?: boolean) => void;
+  saveScans: boolean;
+  toggleSaving: (enabled: boolean) => void;
+  showSnapshots: () => void;
   onCancelScan: () => void;
   onOpenExplorer: (type?: string) => void;
   onReview: () => void;
@@ -76,7 +79,7 @@ export function DriveOverview(p: DriveOverviewProps) {
   if (scan && !choosing) return <section className="page appear">
     <div className="row page-head">
       <div className="min-w-0"><h1>Storage overview</h1><p className="truncate" title={scan.rootPath}>{scanLabel(scan.rootPath)} &nbsp; · &nbsp; {scan.engineUsed} &nbsp; · &nbsp; {formatDuration(scan.elapsedMs)}</p></div>
-      <div className="actions"><button className="action" disabled={busy} onClick={() => p.onStartScan(scan.rootPath, scan.engineUsed === 'NTFS MFT')}><ArrowsClockwise/> Refresh</button>
+      <div className="actions"><button className="action refresh-scan" disabled={busy} onClick={() => p.onStartScan(scan.rootPath, scan.engineUsed === 'NTFS MFT', true)}><ArrowsClockwise/> Refresh</button>
         <button className="action primary" disabled={busy} onClick={() => setChoosing(true)}><Scan/> New scan</button></div>
     </div>
     <div className="summary-strip">
@@ -86,6 +89,18 @@ export function DriveOverview(p: DriveOverviewProps) {
       <div><span>Cleanup estimate</span><strong className="mint">{p.isAnalyzing ? 'Checking…' : p.report ? formatBytes(p.report.totalReclaimableBytes, 1) : '—'}</strong></div>
       <button className="action primary" onClick={p.onReview}>Review cleanup <ArrowRight/></button>
     </div>
+    <div className="row index-bar">
+      <div><b>{scan.refreshMode}</b>
+        {scan.foldersReused > 0 && <span> · {formatNumber(scan.foldersRead)} folders read · {formatNumber(scan.foldersReused)} reused</span>}
+        {scan.saved && <span> · Saved in {formatDuration(scan.saveMs)}</span>}
+        <p>{scan.tracking ? 'Refresh checks changed folders. Run a full scan to recheck every file.' : 'Refresh reads this location in full.'}</p>
+      </div>
+      <div className="actions">
+        {scan.tracking && <button disabled={busy} className="text-link full-reread" onClick={() => p.onStartScan(scan.rootPath, false)}>Full scan</button>}
+        <button className="action open-snapshots" onClick={p.showSnapshots}>Snapshots</button>
+      </div>
+    </div>
+    {scan.storageWarning && <p role="alert">{scan.storageWarning}</p>}
     <div className="chart-grid">
       <article className="panel">
         <div className="row"><h2>Space by file type</h2><button className="text-link" onClick={() => p.onOpenExplorer()}>Explore <ArrowRight /></button></div>
@@ -121,6 +136,11 @@ export function DriveOverview(p: DriveOverviewProps) {
     <div className="row page-head">
       <div><h1>Scan storage</h1><p>See where your space goes, then choose what to clean.</p></div>
       {scan && <button className="action" onClick={() => setChoosing(false)}>Back to overview</button>}
+    </div>
+    <div className="row index-bar">
+      <div><label className="actions"><input className="save-scans" type="checkbox" checked={p.saveScans} onChange={e => p.toggleSaving(e.target.checked)} />Save snapshots on this PC</label>
+        <p>Compare up to 90 scans and search names and paths from the latest saved scan.</p></div>
+      <button className="action" onClick={p.showSnapshots}>Snapshots</button>
     </div>
     <article className="panel drive-panel">
       <div className="row mb-4"><h2>Local drives</h2><span className="muted">{p.drives.length} available</span></div>

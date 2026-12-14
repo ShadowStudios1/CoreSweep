@@ -7,8 +7,23 @@ namespace CoreSweep.Core.Scanning;
 /// Orchestrates volume discovery, ultra-fast NTFS MFT scanning with Win32 fallback,
 /// and cached in-memory tree exploration.
 /// </summary>
-public sealed class ScanService
+public sealed class ScanService : IDisposable
 {
+    private FolderChanges? _changes;
+    private bool _disposed;
+    internal void InvalidateTracking() => _changes?.Invalidate();
+
+    public void Dispose()
+    {
+        lock (_lock)
+        {
+            _disposed = true;
+            _activeScanCts?.Cancel();
+            _comparison?.Cancel();
+            _changes?.Dispose();
+            _changes = null;
+        }
+    }
     private readonly NtfsMftScanner _mftScanner = new();
     private readonly FastWin32Scanner _win32Scanner = new();
     private readonly object _lock = new();
@@ -67,17 +82,25 @@ public sealed class ScanService
         string targetPath,
         string scanId,
         bool preferMft = true,
-        Action<ScanProgressEvent>? onProgress = null)
+        Action<ScanProgressEvent>? onProgress = null,
+        bool refresh = false, StorageLedger? saveTo = null)
     {
         if (!Path.IsPathFullyQualified(targetPath) || targetPath.StartsWith(@"\\") ||
             new DriveInfo(targetPath).DriveType is not (DriveType.Fixed or DriveType.Removable))
             throw new ArgumentException("Choose a local drive or folder.");
         var timer = System.Diagnostics.Stopwatch.StartNew();
+        string fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(targetPath));
+        ScannedVolumeTree? prior;
+        FolderChanges? watcher;
         CancellationTokenSource cts;
         lock (_lock)
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             _activeScanCts?.Cancel();
             _comparison?.Cancel();
+            prior = refresh && !preferMft && _currentTree?.RootPath == fullRoot ? _currentTree : null;
+            watcher = _changes;
+            _changes = null;
             _scanId = null;
             _insights = [];
             _currentTree = null;
@@ -88,11 +111,39 @@ public sealed class ScanService
         try
         {
             bool isElevated = IsProcessElevated();
-            string fullRoot = Path.GetFullPath(targetPath);
+
             bool isDriveRoot = fullRoot.Length <= 3 && fullRoot.EndsWith(":\\", StringComparison.Ordinal);
 
-            ScannedVolumeTree tree;
-            if (preferMft && isDriveRoot && isElevated)
+            ScannedVolumeTree? tree = null;
+            int read = 0, reused = 0;
+            if (prior != null && watcher != null)
+            {
+                try
+                {
+                    FastWin32Scanner.CheckRoot(fullRoot);
+                    tree = prior.Refresh(watcher, cts.Token, out read, out reused);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+                {
+                    // A replaced or inaccessible directory makes this baseline unsafe to reuse.
+                }
+            }
+            bool unchanged = tree != null && ReferenceEquals(tree, prior);
+            bool incremental = tree != null;
+            prior = null;
+            if (!incremental)
+            {
+                watcher?.Dispose();
+                watcher = null;
+                read = reused = 0;
+            }
+            ScannedVolumeTree ReadFolders()
+            {
+                watcher?.Dispose();
+                watcher = FolderChanges.Start(fullRoot);
+                return _win32Scanner.ScanDirectory(fullRoot, scanId, isElevated, onProgress, cts.Token);
+            }
+            if (tree == null && preferMft && isDriveRoot && isElevated)
             {
                 try
                 {
@@ -103,7 +154,7 @@ public sealed class ScanService
                     }
                     else
                     {
-                        tree = _win32Scanner.ScanDirectory(fullRoot, scanId, isElevated, onProgress, cts.Token);
+                        tree = ReadFolders();
                     }
                 }
                 catch (OperationCanceledException)
@@ -113,25 +164,20 @@ public sealed class ScanService
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OverflowException or ArgumentException)
                 {
                     // Clean automatic fallback if raw volume handle is blocked or MFT uses complex $ATTRIBUTE_LIST
-                    tree = _win32Scanner.ScanDirectory(fullRoot, scanId, isElevated, onProgress, cts.Token);
+                    tree = ReadFolders();
                 }
             }
-            else
+            tree ??= ReadFolders();
+            if (!incremental && watcher != null) read = (int)tree.TotalDirectories + 1 - tree.CountLinkedDirectories();
+            if (tree.AccessDeniedCount > 0 || watcher?.Valid == false)
             {
-                tree = _win32Scanner.ScanDirectory(fullRoot, scanId, isElevated, onProgress, cts.Token);
+                watcher?.Dispose();
+                watcher = null;
             }
 
             var profile = tree.Profile(cts.Token);
             var children = tree.GetChildren(tree.RootNodeId, "allocated", true, 0, 120);
-            lock (_lock)
-            {
-                cts.Token.ThrowIfCancellationRequested();
-                _currentTree = tree;
-                _scanId = scanId;
-                _insights = profile.Insights;
-            }
-
-            return new DriveScanSummary
+            var result = new DriveScanSummary
             {
                 ScanId = scanId,
                 RootPath = tree.RootPath,
@@ -145,15 +191,49 @@ public sealed class ScanService
                 AccessDeniedCount = tree.AccessDeniedCount,
                 ElapsedMs = timer.ElapsedMilliseconds,
                 RootNodeId = tree.RootNodeId,
+                RefreshMode = unchanged ? "No changes detected" : incremental ? "Incremental refresh" : "Full scan",
+                FoldersRead = read,
+                FoldersReused = reused,
+                Tracking = watcher != null,
                 TopChildren = children,
                 LargestFiles = profile.Largest,
                 FileTypes = profile.FileTypes,
                 AgeBands = profile.AgeBands,
                 Insights = profile.Insights
             };
+            if (saveTo != null)
+            {
+                onProgress?.Invoke(new ScanProgressEvent
+                {
+                    ScanId = scanId, DriveRoot = fullRoot, Engine = tree.EngineUsed, Phase = "Saving local index",
+                    RecordsProcessed = tree.NodeCount, BytesDiscovered = tree.TotalAllocatedBytes
+                });
+                try
+                {
+                    saveTo.Save(tree, result, unchanged, cts.Token);
+                    result.Saved = true;
+                    result.SaveMs = timer.ElapsedMilliseconds - result.ElapsedMs;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException
+                    or System.Text.Json.JsonException or InvalidDataException)
+                {
+                    result.StorageWarning = "Scan complete. Could not save the local index. Check disk space and permissions.";
+                }
+            }
+            lock (_lock)
+            {
+                cts.Token.ThrowIfCancellationRequested();
+                _currentTree = tree;
+                _scanId = scanId;
+                _insights = profile.Insights;
+                _changes = watcher;
+                watcher = null;
+            }
+            return result;
         }
         finally
         {
+            watcher?.Dispose();
             lock (_lock)
             {
                 if (ReferenceEquals(_activeScanCts, cts)) _activeScanCts = null;

@@ -25,6 +25,7 @@ import type {
   StorageNodeDto,
 } from './types/ipc';
 
+const Snapshots = lazy(() => import('./components/Snapshots'));
 const Apps = lazy(() => import('./components/Apps').then(module => ({ default: module.Apps })));
 
 const DEFAULT_EXCLUSIONS: ExclusionConfig = {
@@ -41,6 +42,11 @@ export function App() {
   const [exclusions, setExclusions] = useState<ExclusionConfig>(DEFAULT_EXCLUSIONS);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
 
+  const [saveScans, setSaveScans] = useState(() => localStorage.getItem('saveScans') === 'yes');
+  const toggleSaving = (enabled: boolean) => {
+    localStorage.setItem('saveScans', enabled ? 'yes' : 'no');
+    setSaveScans(enabled);
+  };
   const [isScanning, setIsScanning] = useState(false);
   const [scanProgress, setScanProgress] = useState<ScanProgressEvent | null>(null);
   const [lastScan, setLastScan] = useState<DriveScanSummary | null>(null);
@@ -123,7 +129,7 @@ export function App() {
     }
   }, [showToast]);
 
-  const handleStartScan = async (path: string, preferMft: boolean, followUp: RemediationGuide[] = []) => {
+  const handleStartScan = async (path: string, preferMft: boolean, followUp: RemediationGuide[] = [], refresh = false) => {
     setView('drives');
     setReport(null);
     setLastScan(null);
@@ -146,7 +152,7 @@ export function App() {
     });
 
     try {
-      const summary = await bridge.scanDrive(path, preferMft);
+      const summary = await bridge.scanDrive(path, preferMft, refresh, saveScans);
       setLastScan(summary);
       void bridge.getStatus().then(setStatus).catch(() => {});
       void runAnalysis(false);
@@ -341,7 +347,10 @@ export function App() {
               isScanning={isScanning}
               scanProgress={scanProgress}
               lastScan={lastScan}
-              onStartScan={handleStartScan}
+              onStartScan={(path, mft, refresh) => void handleStartScan(path, mft, [], refresh)}
+              saveScans={saveScans}
+              toggleSaving={toggleSaving}
+              showSnapshots={() => setView('snapshots')}
               onCancelScan={handleCancelScan}
               onOpenExplorer={(type) => { setFileType(type); setView('explorer'); }}
               onReview={() => setView('cleaner')}
@@ -403,6 +412,11 @@ export function App() {
             <RemediationHub guides={allGuides} onExecuteAction={handleExecuteRemediation} />
           )}
 
+          {!hostError && view === 'snapshots' && (
+            <Suspense fallback={<section className="page" role="status">Reading snapshots…</section>}>
+              <Snapshots enabled={saveScans} toggle={toggleSaving} scan={() => setView('drives')} />
+            </Suspense>
+          )}
           {!hostError && view === 'audit' && <AuditHistory entries={auditLogs} />}
         </main>
 

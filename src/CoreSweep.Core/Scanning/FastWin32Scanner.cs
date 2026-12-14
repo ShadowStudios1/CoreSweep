@@ -20,22 +20,36 @@ public sealed class FastWin32Scanner
         BufferSize = 64 * 1024
     };
 
+    internal static void CheckRoot(string root)
+    {
+        if (!Directory.Exists(root)) throw new DirectoryNotFoundException("Choose an accessible local folder.");
+        for (var dir = new DirectoryInfo(root); dir != null; dir = dir.Parent)
+            if (dir.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                throw new IOException("Choose the original folder instead of a link or junction.");
+    }
+
+    internal static FileSystemEnumerable<CompactTreeNode> Entries(string path, NameCache names) =>
+        new(path, (ref FileSystemEntry entry) => ReadEntry(ref entry, names), Options);
+
+    internal static bool HasHeadroom(long bytes)
+    {
+        var memory = GC.GetGCMemoryInfo();
+        return memory.TotalAvailableMemoryBytes - GC.GetTotalMemory(false) > bytes + (128L << 20) &&
+            (memory.MemoryLoadBytes == 0 || memory.HighMemoryLoadThresholdBytes - memory.MemoryLoadBytes > bytes);
+    }
+
     public ScannedVolumeTree ScanDirectory(string rootPath, string scanId, bool isElevated,
         Action<ScanProgressEvent>? onProgress, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootPath));
-        if (!Directory.Exists(root)) throw new DirectoryNotFoundException("Choose an accessible local folder.");
-        for (var dir = new DirectoryInfo(root); dir != null; dir = dir.Parent)
-            if (dir.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                throw new IOException("Choose the original folder instead of a link or junction.");
-
+        CheckRoot(root);
         var sw = Stopwatch.StartNew();
         var nodes = new NodeStore();
         nodes.Add(new() { Name = root.TrimEnd('\\'), ParentIndex = -1, Flags = 1 });
-        var pending = new ConcurrentQueue<(string Path, int Id)>();
-        pending.Enqueue((root, 0));
-        int workers = Math.Clamp(Environment.ProcessorCount, 2, 8);
+        var pending = new ConcurrentQueue<int>();
+        pending.Enqueue(0);
+        int workers = Math.Clamp(Environment.ProcessorCount, 1, HasHeadroom(512L << 20) ? 8 : 2);
         using var signal = new SemaphoreSlim(1);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         // Counts queued AND claimed work. A worker cannot terminate the scan while
@@ -50,7 +64,7 @@ public sealed class FastWin32Scanner
             var names = new NameCache();
             int used = 0;
             long bytes = 0;
-            void Flush(string parent)
+            void Flush()
             {
                 if (used == 0) return;
                 int start;
@@ -65,7 +79,7 @@ public sealed class FastWin32Scanner
                     else if (batch[i].IsDirectory)
                     {
                         Interlocked.Increment(ref outstanding);
-                        pending.Enqueue((Path.Join(parent, batch[i].Name), start + i));
+                        pending.Enqueue(start + i);
                         signal.Release();
                     }
                 }
@@ -89,23 +103,24 @@ public sealed class FastWin32Scanner
                     if (!pending.TryDequeue(out var dir)) return; // termination signal
                     try
                     {
-                        var entries = new FileSystemEnumerable<CompactTreeNode>(dir.Path,
-                            (ref FileSystemEntry entry) => ReadEntry(ref entry, names), Options);
+                        string path;
+                        lock (nodes) path = nodes.PathFor(dir, root);
+                        var entries = Entries(path, names);
                         foreach (var entry in entries)
                         {
                             stop.Token.ThrowIfCancellationRequested();
                             batch[used] = entry;
-                            batch[used++].ParentIndex = dir.Id;
+                            batch[used++].ParentIndex = dir;
                             bytes += entry.AllocatedBytes;
-                            if (used == batch.Length) Flush(dir.Path);
+                            if (used == batch.Length) Flush();
                         }
                     }
                     catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
                     {
-                        if (dir.Id == 0) throw;
+                        if (dir == 0) throw;
                         Interlocked.Increment(ref denied);
                     }
-                    Flush(dir.Path);
+                    Flush();
                     if (Interlocked.Decrement(ref outstanding) == 0)
                     {
                         signal.Release(workers);

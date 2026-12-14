@@ -7,6 +7,7 @@
 <p align="center">
   <a href="#install-or-update">Install or update</a> &nbsp;·&nbsp;
   <a href="#take-a-tour">Screenshots</a> &nbsp;·&nbsp;
+  <a href="ROADMAP.md">Roadmap</a> &nbsp;·&nbsp;
   <a href="#performance">Benchmarks</a> &nbsp;·&nbsp;
   <a href="#build-from-source">Build</a> &nbsp;·&nbsp;
   <a href="LICENSE">MIT license</a>
@@ -14,7 +15,7 @@
 
 ![CoreSweep overview showing file types, age bands, cleanup estimates and possible copies](docs/images/overview.png)
 
-CoreSweep 2.1.1 builds a local index of a drive or folder. Search, charts and cleanup suggestions share that index. Start with a project, explore an entire disk or work backward from a space target.
+CoreSweep 2.2.0 builds a local index of a drive or folder. Search, charts and cleanup suggestions share that index. Start with a project, explore an entire disk or work backward from a space target.
 
 ## Install or update
 
@@ -36,6 +37,16 @@ When a newer release is available, CoreSweep downloads Setup, checks its size, S
 Setup updates an installed copy. To stay portable, turn off automatic checks and extract the new portable ZIP into a fresh folder.
 
 ## Take a tour
+
+### See what changed
+
+Turn on **Save snapshots on this PC** before a scan. Scan the same location again or choose **Refresh**, then open **Snapshots**. Select two scans to compare net size and the largest changes by immediate file, folder or file type. Select a point on the chart to review an earlier scan. Growth can include moved files, new downloads and updates.
+
+![Storage snapshots showing a sample project growing between two scans](docs/images/snapshots.png)
+
+- **Refresh** on a tracked folder reuses unchanged directory listings and rereads changed ones. Closing the app or switching locations ends tracking. CoreSweep falls back to a full read for direct MFT scans, interrupted tracking, incomplete access and low memory. Choose **Full scan** to recheck all entries.
+- **Search latest saved scan** works after a restart, even with the original drive disconnected. It searches file and folder names in the most recent saved location and returns up to 100 read-only matches. You need a live scan for cleanup.
+- **Clear history** removes saved scans and the name index. Saving starts off. Turning it off stops new snapshots and leaves previous ones available until cleared.
 
 ### Scan once, explore in memory
 
@@ -81,9 +92,15 @@ Open **Apps** without scanning a drive. Filter by publisher or name, sort by rep
 
 The regular scan reads local metadata without starting Storage Sense, Windows Search, Disk Cleanup, DISM or VSS commands. Scanning works offline. Update checks contact GitHub and its release CDN. They send no scan results, app inventory or usage history. The optional Windows audit checks additional local state. Exclusions and recent cleanup history live under `%APPDATA%\CoreSweep`. WebView2 stores its profile under `%LOCALAPPDATA%\CoreSweep`.
 
-The index is a snapshot. Refresh it after external changes. Inaccessible folders, cloud placeholders, hard links, sparse files and filesystem overhead can make size estimates differ from free-space changes. The folder scanner generally uses file length for ordinary files. Recycling usually frees space only after the bin is emptied. See the [safety policy](SECURITY.md).
+Snapshots use a local SQLite database in `%LOCALAPPDATA%\CoreSweep\Snapshots`. It contains up to 90 scan summaries across all locations, the largest 120 immediate entries per snapshot and a single searchable name and path index capped at 256 MiB of pages. It stores no file contents. The interface indicates when a comparison or search is partial.
+
+The index is a snapshot. Windows can delay change events or miss updates through hard links. For a definitive recheck, run a full scan. Inaccessible folders, cloud placeholders, hard links, sparse files and filesystem overhead can make size estimates differ from free-space changes. The folder scanner generally uses file length for ordinary files. Recycling usually frees space only after the bin is emptied. See the [safety policy](SECURITY.md).
 
 ## Performance
+
+On one Windows x64 run of the 2.2.0 profile command, a project dependency folder with 13,407 files and 437 subfolders took 163 ms to scan. The first refresh reread one directory in 75 ms. Two unchanged refreshes took 53 ms and 49 ms with zero directory listings reread. These are individual observations with the in-memory index active and snapshot saving off. They include a short delay to receive filesystem notifications. They exclude UI rendering and cleanup analysis.
+
+### Earlier 2.0 measurements
 
 One Windows x64 development machine, Release builds, median of seven warm runs. The baseline was commit `557ab7f`. Allocations are managed bytes per operation, separate from retained memory and the WebView2 process.
 
@@ -128,6 +145,6 @@ dotnet run -c Release --project tests\CoreSweep.Bench
 dotnet run -c Release --project tests\CoreSweep.Bench -- --profile "C:\Projects"
 ```
 
-The installer build writes `release\CoreSweep-Setup.exe`, `release\SHA256SUMS.txt` and `publish\win-x64\CoreSweep.exe`. Before replacing the previous installer, the [package check](tests/CoreSweep.PackageCheck/Program.cs) applies the embedded payload over a simulated earlier installation and compares the extracted files with the portable build. It leaves Windows registration and shortcuts untouched. Generated binaries stay out of Git.
+The installer build writes the portable ZIP, `release\CoreSweep-Setup.exe`, `release\SHA256SUMS.txt` and `publish\win-x64\CoreSweep.exe`. Before replacing the previous installer, the [package check](tests/CoreSweep.PackageCheck/Program.cs) applies the embedded payload over a simulated earlier installation and compares the extracted files with the portable build. It leaves Windows registration and shortcuts untouched. Generated binaries stay out of Git.
 
 [Contributing](CONTRIBUTING.md) · [Report a safety issue](SECURITY.md) · [MIT license](LICENSE) · Shadow Studios

@@ -13,6 +13,27 @@ internal sealed class NodeStore
 
     public ref CompactTreeNode this[int index] => ref _pages[index >> Shift][index & (Size - 1)];
 
+    // The queue stores four-byte directory IDs. Only active workers materialize paths.
+    public string PathFor(int id, string root)
+    {
+        if (id == 0) return root;
+        int prefix = root.AsSpan().TrimEnd('\\').Length;
+        int length = prefix;
+        for (int i = id; i != 0; i = this[i].ParentIndex) length += this[i].Name.Length + 1;
+        return string.Create(length, (store: this, id, root, prefix), static (dest, state) =>
+        {
+            for (int i = state.id; i != 0; i = state.store[i].ParentIndex)
+            {
+                string name = state.store[i].Name;
+                name.CopyTo(dest[^name.Length..]);
+                dest = dest[..^name.Length];
+                dest[^1] = '\\';
+                dest = dest[..^1];
+            }
+            state.root.AsSpan(0, state.prefix).CopyTo(dest);
+        });
+    }
+
     public void Add(in CompactTreeNode node)
     {
         if ((Length & (Size - 1)) == 0) _pages.Add(new CompactTreeNode[Size]);

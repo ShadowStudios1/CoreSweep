@@ -27,6 +27,7 @@ public sealed class IpcBridge : IDisposable
     private readonly CoreWebView2 _webView;
     private readonly Dispatcher _dispatcher;
     private readonly ScanService _scanService = new();
+    private readonly StorageLedger _ledger;
     private readonly ExclusionService _exclusionService = new();
     private readonly IntelligentAnalyzer _analyzer = new();
     private readonly CleanupEngine _cleanupEngine = new();
@@ -37,8 +38,9 @@ public sealed class IpcBridge : IDisposable
     private SystemProbe? _lastProbe;
     private AnalysisReport? _lastReport;
 
-    public IpcBridge(CoreWebView2 webView, Dispatcher dispatcher, bool scheduleUpdates)
+    public IpcBridge(CoreWebView2 webView, Dispatcher dispatcher, bool scheduleUpdates, string snapshotFolder)
     {
+        _ledger = new StorageLedger(snapshotFolder);
         _apps = new AppManager(_cleanupEngine);
         _webView = webView;
         _dispatcher = dispatcher;
@@ -47,7 +49,11 @@ public sealed class IpcBridge : IDisposable
         if (scheduleUpdates) _ = Task.Run(_updates.RunAsync);
     }
 
-    public void Dispose() => _updates.Dispose();
+    public void Dispose()
+    {
+        _updates.Dispose();
+        _scanService.Dispose();
+    }
 
     private async Task<UpdateStatus> CheckUpdates()
     {
@@ -73,7 +79,8 @@ public sealed class IpcBridge : IDisposable
             string method = root.TryGetProperty("method", out var mEl) ? mEl.GetString() ?? "" : "";
             JsonElement payload = root.TryGetProperty("payload", out var pEl) ? pEl : default;
 
-            bool exclusive = method is "scanDrive" or "analyze" or "executeClean" or "deleteCustomPath"
+            bool exclusive = method is "getSnapshots" or "clearSnapshots" or "searchSnapshot"
+                or "scanDrive" or "analyze" or "executeClean" or "deleteCustomPath"
                 or "addExclusion" or "removeExclusion" or "updateShields"
                 or "getApps" or "startUninstall" or "scanLeftovers" or "recycleLeftovers" or "dismissReview";
             if (exclusive) await _mutation.WaitAsync().ConfigureAwait(false);
@@ -92,6 +99,10 @@ public sealed class IpcBridge : IDisposable
                         _exclusionService.GetConfig()),
                     "dismissReview" => _apps.Dismiss(),
                     "scanDrive" => ScanDrive(payload),
+                    "getSnapshots" => _ledger.Read(),
+                    "clearSnapshots" => _ledger.Clear(),
+                    "searchSnapshot" => _ledger.Search(payload.GetProperty("id").GetString() ?? "",
+                        payload.GetProperty("query").GetString() ?? ""),
                     "chooseFolder" => _dispatcher.Invoke(() =>
                     {
                         var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "Choose a local folder to scan" };
@@ -149,7 +160,9 @@ public sealed class IpcBridge : IDisposable
         string scanId = Guid.NewGuid().ToString("N")[..8];
 
         return _scanService.ScanDriveOrFolder(targetPath, scanId, preferMft,
-            prog => SendEvent("scanProgress", prog));
+            prog => SendEvent("scanProgress", prog),
+            refresh: payload.TryGetProperty("refresh", out var refresh) && refresh.GetBoolean(),
+            saveTo: payload.TryGetProperty("save", out var save) && save.GetBoolean() ? _ledger : null);
     }
 
     private bool CancelComparison()
