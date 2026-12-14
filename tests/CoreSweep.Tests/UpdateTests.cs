@@ -163,6 +163,21 @@ public sealed class UpdateTests : IDisposable
     }
 
     [Fact]
+    public async Task OnlySuccessfulSetupLaunchRequestsShutdown()
+    {
+        int closed = 0;
+        using var declined = Service(launch: _ => throw new System.ComponentModel.Win32Exception(1223));
+        declined.InstallerStarted += () => closed++;
+        await declined.CheckAsync();
+        Assert.Equal(0, closed);
+        using var accepted = Service();
+        accepted.InstallerStarted += () => closed++;
+        await accepted.CheckAsync();
+        Assert.Single(_opened);
+        Assert.Equal(1, closed);
+    }
+
+    [Fact]
     public async Task ScheduledCheckRepeatsUntilClosed()
     {
         _server.Tag = "v2.1.0";

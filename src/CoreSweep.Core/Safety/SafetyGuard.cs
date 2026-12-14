@@ -16,7 +16,7 @@ public static class SafetyGuard
     private static readonly string SystemDriveRoot = (Path.GetPathRoot(SystemRoot) ?? @"C:\").TrimEnd('\\');
     private static readonly string UserProfileRoot = Path.GetFullPath(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)).TrimEnd('\\');
     private static readonly string AppBaseDir = AppContext.BaseDirectory.TrimEnd('\\');
-    private static readonly string CoreSweepDataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "CoreSweep").TrimEnd('\\');
+    private static readonly string CoreSweepDataDir = Workspace.Roaming.TrimEnd('\\');
 
     // Layer 2: Immutable OS directories that must NEVER be deleted directly
     private static readonly string[] ImmutableSystemDirs =
@@ -82,7 +82,7 @@ public static class SafetyGuard
         $@"{SystemDriveRoot}\ProgramData\Microsoft\Windows Defender",
         $@"{SystemDriveRoot}\Program Files (x86)\Microsoft\EdgeWebView",
         $@"{SystemDriveRoot}\Program Files (x86)\Microsoft\EdgeCore",
-        CoreSweepDataDir
+        Workspace.Local, CoreSweepDataDir
     ];
 
     private static readonly HashSet<string> CriticalFileNames = new(StringComparer.OrdinalIgnoreCase)
@@ -179,7 +179,7 @@ public static class SafetyGuard
         if (IsPathOrSubpath(norm, AppBaseDir))
             return new(false, "Layer 1: CoreSweep cannot delete its own application directory.");
 
-        if (IsPathOrSubpath(AppBaseDir, norm) || IsPathOrSubpath(CoreSweepDataDir, norm))
+        if (IsPathOrSubpath(AppBaseDir, norm) || IsPathOrSubpath(CoreSweepDataDir, norm) || IsPathOrSubpath(Workspace.Local, norm))
             return new(false, "This folder contains CoreSweep or its data.");
         try
         {

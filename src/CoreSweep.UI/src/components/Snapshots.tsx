@@ -60,6 +60,11 @@ function Compare({ points }: { points: ScanPoint[] }) {
   const rows = !previous ? [] : types ? differences(previous.types, current.types, true)
     : differences(previous.children, current.children, complete);
   const growing = rows.filter(row => row.change > 0)[0];
+  const recurring = older.length < 2 ? [] : current.children.flatMap(c => {
+    const a = older[0].children.find(x => x.label === c.label);
+    const b = older[1].children.find(x => x.label === c.label);
+    return a && b && c.bytes > a.bytes && a.bytes > b.bytes ? [{label:c.label,bytes:c.bytes-b.bytes}] : [];
+  }).sort((a,b) => b.bytes-a.bytes).slice(0,3);
   function choose(id: string) { setFocus(id); setBase(''); setShowAll(false); }
   return <>
     <article className="panel">
@@ -77,6 +82,7 @@ function Compare({ points }: { points: ScanPoint[] }) {
         <div><span>Net change</span><strong className={change > 0 ? 'growth' : 'mint'}>{previous ? delta(change) : '—'}</strong></div>
         <div><span>Files</span><strong>{formatNumber(current.files)}</strong></div>
       </div>
+      {recurring.map(r => <p key={r.label}><b className="growth">{r.label} · {delta(r.bytes)}</b> grew across three consecutive scans.</p>)}
       {points.length > 1 ? <HistoryChart points={points} selected={focus} choose={choose} /> :
         <p>Refresh this location with saving on to see how it changes over time.</p>}
       {(current.denied > 0 || previous?.denied > 0) && <p className="growth">Some folders were inaccessible. Differences can reflect access changes.</p>}

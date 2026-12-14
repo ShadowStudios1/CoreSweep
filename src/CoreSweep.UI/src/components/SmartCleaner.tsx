@@ -2,10 +2,12 @@ import { useMemo, useState } from 'react';
 import { ArrowsClockwise, ArrowSquareOut, Broom, ShieldPlus, LockKey, Target, WarningCircle } from '@phosphor-icons/react';
 import type { AnalysisProgressEvent, AnalysisReport, CleanupCandidate } from '../types/ipc';
 import { formatBytes, formatCategoryLabel, formatDate, formatDuration, formatNumber, relativePath } from '../utils/format';
+import { CacheRules } from './CacheRules';
 import { AnimatedBytes } from './AnimatedCounter';
 import { Meter, palette } from './Charts';
 
 interface SmartCleanerProps {
+  scanned: number;
   report: AnalysisReport | null;
   isAnalyzing: boolean;
   analyzeProgress: AnalysisProgressEvent | null;
@@ -108,6 +110,14 @@ export function SmartCleaner(p: SmartCleanerProps) {
           <p>Prioritizes older caches, then rebuildable files. Review-only items stay out.</p>
         </div>
       </article>
+      {selected.length > 0 && <section className="panel simulation appear">
+        <div className="row"><h2>Cleanup preview</h2><b className="mint">{formatBytes(p.scanned)} → {formatBytes(Math.max(0,p.scanned-bytes))}</b></div>
+        <div className="my-3"><Meter ratio={Math.min(1,bytes/Math.max(1,p.scanned))}/></div>
+        <p>Up to {formatBytes(bytes)} from {formatNumber(selected.reduce((n,c)=>n+c.fileCount,0))} files in this scan. Locked files may stay. Recycled files use space until the bin is emptied.</p>
+        {selected.some(c=>c.tier==='RegenerableDevAndCache') && <p>{formatBytes(selected.filter(c=>c.tier==='RegenerableDevAndCache').reduce((n,c)=>n+c.bytes,0))} may need rebuilding or downloading again.</p>}
+        {selected.some(c=>!c.canRecycle) && <p className="caution">This selection requires permanent deletion. Remove items that cannot be recycled to use the Recycle Bin.</p>}
+      </section>}
+      <CacheRules inspect={p.onInspect}/>
       {report.manualGuides.length > 0 && <button className="text-link mb-4" onClick={p.onOpenGuides}>{report.manualGuides.length} guided fixes available →</button>}
       {items.length > 0 ? <>
         <div className="row flex-wrap mb-3">

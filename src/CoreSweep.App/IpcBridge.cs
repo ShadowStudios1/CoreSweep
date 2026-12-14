@@ -31,22 +31,46 @@ public sealed class IpcBridge : IDisposable
     private readonly ExclusionService _exclusionService = new();
     private readonly IntelligentAnalyzer _analyzer = new();
     private readonly CleanupEngine _cleanupEngine = new();
+    private readonly ActivityMonitor _monitor;
+    private readonly CopyFinder _copies;
+    private volatile CancellationTokenSource? _comparison;
     private readonly AppManager _apps;
     private readonly AuditLogService _auditLog = new();
     private readonly SemaphoreSlim _mutation = new(1, 1);
     private readonly UpdateService _updates;
+    private volatile bool _handingOff;
+    public bool Busy => !_handingOff && _mutation.CurrentCount == 0;
     private SystemProbe? _lastProbe;
     private AnalysisReport? _lastReport;
 
     public IpcBridge(CoreWebView2 webView, Dispatcher dispatcher, bool scheduleUpdates, string snapshotFolder)
     {
+        var home = Path.GetDirectoryName(snapshotFolder)!;
+        _monitor = new ActivityMonitor(home);
+        _copies = new CopyFinder(home);
         _ledger = new StorageLedger(snapshotFolder);
         _apps = new AppManager(_cleanupEngine);
         _webView = webView;
         _dispatcher = dispatcher;
         _updates = new UpdateService(_mutation);
+        _updates.InstallerStarted += () =>
+        {
+            _handingOff = true;
+            _dispatcher.BeginInvoke(() => System.Windows.Application.Current.MainWindow?.Close());
+        };
         _updates.Changed += status => SendEvent("updateStatus", status);
         if (scheduleUpdates) _ = Task.Run(_updates.RunAsync);
+    }
+
+    public async void CloseWhenIdle(Action close)
+    {
+        StopCopies();
+        _scanService.CancelActiveScan();
+        _scanService.CancelComparison();
+        await _mutation.WaitAsync();
+        _handingOff = true;
+        _mutation.Release();
+        close();
     }
 
     public void Dispose()
@@ -82,16 +106,34 @@ public sealed class IpcBridge : IDisposable
             bool exclusive = method is "getSnapshots" or "clearSnapshots" or "searchSnapshot"
                 or "scanDrive" or "analyze" or "executeClean" or "deleteCustomPath"
                 or "addExclusion" or "removeExclusion" or "updateShields"
-                or "getApps" or "startUninstall" or "scanLeftovers" or "recycleLeftovers" or "dismissReview";
+                or "findCopies" or "holdCopy" or "releaseCopy" or "recovery" or "previewCopy"
+                or "configureMonitor" or "footprint" or "getApps" or "startUninstall" or "scanLeftovers" or "recycleLeftovers" or "dismissReview";
             if (exclusive) await _mutation.WaitAsync().ConfigureAwait(false);
             try
             {
+                if (_handingOff) throw new InvalidOperationException("Setup is starting.");
                 object? result = method switch
                 {
                     "getStatus" => GetStatus(),
                     "getUpdateStatus" => _updates.Status,
                     "checkUpdates" => await CheckUpdates().ConfigureAwait(false),
                     "setAutomaticUpdates" => _updates.SetEnabled(payload.GetProperty("enabled").GetBoolean()),
+                    "getMonitor" => _monitor.State(),
+                    "configureMonitor" => _monitor.Configure(payload.GetProperty("usage").GetBoolean(),
+                        payload.GetProperty("folder").GetString(), payload.GetProperty("minutes").GetInt32(),
+                        payload.GetProperty("clear").GetBoolean()),
+                    "inspectCaches" => (_scanService.CurrentTree ?? throw new IOException("Scan a folder first."))
+                        .InspectCaches(payload.GetProperty("names").Deserialize<string[]>() ?? [], _exclusionService.GetConfig()),
+                    "findCopies" => FindCopies(payload),
+                    "stopCopies" => StopCopies(),
+                    "previewCopy" => Preview(payload.GetProperty("id").GetInt32()),
+                    "holdCopy" => _copies.Hold(payload.GetProperty("id").GetInt32(), payload.GetProperty("keep").GetInt32(),
+                        payload.GetProperty("days").GetInt32(), _exclusionService.GetConfig()),
+                    "recovery" => _copies.List(),
+                    "releaseCopy" => _copies.Release(payload.GetProperty("id").GetGuid(),
+                        payload.GetProperty("recycle").GetBoolean(), _exclusionService.GetConfig()),
+                    "footprint" => _apps.Measure(payload.GetProperty("id").GetString() ?? ""),
+                    "installedSettings" => OpenInstalledApps(),
                     "getApps" => _apps.Inventory(),
                     "startUninstall" => _apps.Start(payload.GetProperty("id").GetString() ?? ""),
                     "scanLeftovers" => _apps.Check(_exclusionService.GetConfig()),
@@ -140,6 +182,70 @@ public sealed class IpcBridge : IDisposable
         {
             SendResponse(reqId, false, null, ex.Message);
         }
+    }
+
+    private static bool OpenInstalledApps()
+    {
+        using var settings = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:appsfeatures")
+            { UseShellExecute = true });
+        return true;
+    }
+
+    private bool StopCopies()
+    {
+        try { _comparison?.Cancel(); } catch (ObjectDisposedException) { }
+        return true;
+    }
+
+    private CopyResult FindCopies(JsonElement payload)
+    {
+        using var stop = new CancellationTokenSource();
+        _comparison = stop;
+        try
+        {
+            return _copies.Find(_scanService.CurrentTree ?? throw new IOException("Scan a folder first."),
+                payload.GetProperty("minimum").GetInt64(), payload.GetProperty("variants").GetBoolean(),
+                _exclusionService.GetConfig(), stop.Token, payload.TryGetProperty("visual", out var v) && v.GetBoolean()
+                    ? ImageFingerprint : null);
+        }
+        finally { _comparison = null; }
+    }
+
+    private static ulong ImageFingerprint(Stream file)
+    {
+        // Difference hash from an 8 x 8 grid of horizontal contrasts, for read-only review.
+        var image = new System.Windows.Media.Imaging.BitmapImage();
+        image.BeginInit();
+        image.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+        image.StreamSource = file;
+        image.DecodePixelWidth = 9;
+        image.DecodePixelHeight = 8;
+        image.EndInit();
+        var gray = new System.Windows.Media.Imaging.FormatConvertedBitmap(image,
+            System.Windows.Media.PixelFormats.Gray8, null, 0);
+        var pixels = new byte[72];
+        gray.CopyPixels(pixels, 9, 0);
+        ulong hash = 0;
+        for (int y = 0; y < 8; y++)
+        for (int x = 0; x < 8; x++)
+            hash = (hash << 1) | (pixels[y*9+x] > pixels[y*9+x+1] ? 1UL : 0);
+        return hash;
+    }
+
+    private string Preview(int id)
+    {
+        using var file = _copies.Preview(id, _exclusionService.GetConfig());
+        var image = new System.Windows.Media.Imaging.BitmapImage();
+        image.BeginInit();
+        image.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+        image.StreamSource = file;
+        image.DecodePixelWidth = 240;
+        image.EndInit();
+        var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
+        using var buffer = new MemoryStream();
+        png.Save(buffer);
+        return "data:image/png;base64," + Convert.ToBase64String(buffer.ToArray());
     }
 
     private object GetStatus() => new

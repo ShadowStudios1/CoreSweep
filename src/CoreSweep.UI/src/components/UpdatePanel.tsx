@@ -59,7 +59,7 @@ export function UpdatePanel({ version }: { version?: string }) {
           {state?.version && ` · v${state.version}`}</strong>
         {phase === 'downloading' && <progress value={state?.percent} max={100} aria-label="Setup download" />}
         {phase === 'waiting' && <p>Setup will open when the current operation finishes.</p>}
-        {phase === 'opened' && <p>Close CoreSweep to finish updating in Setup. You can run another check to reopen Setup.</p>}
+        {phase === 'opened' && <p>Setup has opened. CoreSweep is closing.</p>}
         {phase === 'available' && <p>Choose Check now to retry Setup.</p>}
         {state?.checkedAt && <p>Last checked {new Date(state.checkedAt).toLocaleString()}</p>}
         {(error || state?.message) && <p role="alert">{error || state?.message}</p>}
@@ -67,7 +67,7 @@ export function UpdatePanel({ version }: { version?: string }) {
       <label><input type="checkbox" checked={!!state?.enabled} disabled={saving || !state}
         onChange={event => void change(event.target.checked)} />Check automatically every 6 hours</label>
       <p>While CoreSweep is open, checks start 30 seconds after launch. Only update requests go to GitHub. Your scans and app list stay on this device.</p>
-      <p>Any check that finds a newer release downloads and verifies Setup, then opens it automatically. Windows may ask for administrator approval. Confirm installation in Setup.</p>
+      <p>Any check that finds a newer release downloads and verifies Setup, then opens it automatically. Windows may ask for administrator approval. CoreSweep closes automatically when Setup opens. Confirm installation there.</p>
       <button className="action primary" disabled={busy || saving} onClick={() => void check()}>
         <ArrowsClockwise />{busy ? label : 'Check now'}
       </button>

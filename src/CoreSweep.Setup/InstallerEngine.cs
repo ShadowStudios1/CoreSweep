@@ -205,7 +205,12 @@ public sealed class InstallerEngine
             {
                 progress.Report((90, "Clearing saved exclusions, audit logs & WebView2 cache..."));
                 TryDeleteDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "CoreSweep"));
-                TryDeleteDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CoreSweep"));
+                string local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CoreSweep");
+                // Recovery contains original user files. Never recursively remove the whole profile.
+                foreach (string child in new[] { "WebView2", "Snapshots" })
+                    TryDeleteDirectory(Path.Combine(local, child));
+                foreach (string child in new[] { "activity.json", "monitor.json", "observer.pid", "observer.pid.lock", "journal.json", "catalog.json" })
+                    TryDeleteFile(Path.Combine(local, child));
             }
 
             progress.Report((100, "CoreSweep has been uninstalled."));
@@ -231,7 +236,7 @@ public sealed class InstallerEngine
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool MoveFileExW(string source, string? destination, int flags);
 
-    private static void StopRunningApp(string installDir)
+    public static void StopRunningApp(string installDir)
     {
         foreach (var p in Process.GetProcessesByName("CoreSweep"))
         {
@@ -241,7 +246,15 @@ public sealed class InstallerEngine
                 {
                     if (p.HasExited || !string.Equals(p.MainModule?.FileName, Path.Combine(installDir, "CoreSweep.exe"),
                         StringComparison.OrdinalIgnoreCase)) continue;
-                    throw new IOException("Close CoreSweep before continuing, then retry.");
+                    // Request a normal WPF shutdown. Never kill a process or target a different installation.
+                    if (p.MainWindowHandle != IntPtr.Zero) p.CloseMainWindow();
+                    else
+                    {
+                        try { using var stop = EventWaitHandle.OpenExisting($"Local\\CoreSweep.Stop.{p.Id}"); stop.Set(); }
+                        catch (WaitHandleCannotBeOpenedException) { }
+                    }
+                    if (!p.WaitForExit(20000))
+                        throw new IOException("CoreSweep is finishing an operation. Wait for it to finish and retry.");
                 }
                 catch (InvalidOperationException) { }
             }

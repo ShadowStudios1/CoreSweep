@@ -51,8 +51,23 @@ public partial class MainWindow : Window
             if (_updateMode)
             {
                 Title = "Update CoreSweep";
-                SubtitleText.Text = "Close CoreSweep, then select Update. Exclusions and history are kept.";
+                SubtitleText.Text = "CoreSweep closes automatically. Your exclusions and history are kept.";
                 ActionBtn.Content = "Update CoreSweep";
+                // Older clients stay open after launching the downloaded installer.
+                if (Path.GetFileName(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory)) == "CoreSweep Updates" &&
+                    InstallerEngine.HasEmbeddedPayload())
+                    Loaded += async (_, _) =>
+                    {
+                        ActionBtn.IsEnabled = false;
+                        SubtitleText.Text = "Waiting for CoreSweep to finish…";
+                        try
+                        {
+                            await Task.Run(() => InstallerEngine.StopRunningApp(_installedDir));
+                            SubtitleText.Text = "Ready to update. Your exclusions and history are kept.";
+                        }
+                        catch (Exception) { SubtitleText.Text = "Setup will retry closing CoreSweep when you select Update."; }
+                        finally { ActionBtn.IsEnabled = true; }
+                    };
                 InstallPathBox.IsReadOnly = true;
                 BrowseBtn.IsEnabled = false;
                 DesktopShortcutCheck.IsChecked = File.Exists(Path.Combine(

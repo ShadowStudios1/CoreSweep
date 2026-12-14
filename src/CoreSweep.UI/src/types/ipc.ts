@@ -259,7 +259,7 @@ export interface AppStatus {
   osVersion: string;
 }
 
-export type AppView = 'drives' | 'explorer' | 'cleaner' | 'apps' | 'exclusions' | 'remediation' | 'audit' | 'snapshots';
+export type AppView = 'drives' | 'explorer' | 'cleaner' | 'apps' | 'exclusions' | 'remediation' | 'audit' | 'snapshots' | 'copies' | 'recovery' | 'monitor';
 
 export interface InstalledApp {
   id: string;

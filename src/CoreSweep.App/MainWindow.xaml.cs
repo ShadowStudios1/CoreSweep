@@ -16,6 +16,7 @@ public partial class MainWindow : Window
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
     private IpcBridge? _bridge;
+    private bool _closing, _waiting;
 
     private readonly bool _scheduleUpdates;
     private readonly string? _testProfile;
@@ -26,7 +27,20 @@ public partial class MainWindow : Window
     {
         _scheduleUpdates = scheduleUpdates;
         _testProfile = testProfile;
-        Closed += (_, _) => _bridge?.Dispose();
+        Closing += (_, e) =>
+        {
+            if (_closing) return;
+            if (_bridge?.Busy == true)
+            {
+                e.Cancel = true;
+                if (!_waiting)
+                {
+                    _waiting = true;
+                    _bridge.CloseWhenIdle(() => { _closing = true; Close(); });
+                }
+            }
+        };
+        Closed += (_, _) => { _bridge?.Dispose(); WebView.Dispose(); };
         InitializeComponent();
         SourceInitialized += OnSourceInitialized;
         Loaded += OnLoaded;
@@ -50,10 +64,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            string userDataFolder = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "CoreSweep",
-                "WebView2");
+            string userDataFolder = Path.Combine(_testProfile ?? Core.Workspace.Local, "WebView2");
             Directory.CreateDirectory(userDataFolder);
 
             var env = await CoreWebView2Environment.CreateAsync(null, userDataFolder);

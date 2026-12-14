@@ -33,6 +33,56 @@ public sealed class AppManager
 
     public AppInventory Inventory() => new(_apps = _load(), _review);
 
+    public object Measure(string id)
+    {
+        var app = _apps.Single(a => a.Id == id);
+        string name = AppResidue.Product(app.Name);
+        long installed = 0, data = 0, cache = 0;
+        int visited = 0;
+        bool partial = false;
+        var roots = new HashSet<string>(AppCatalog.Names);
+        bool Local(string p) => Path.IsPathFullyQualified(p) && !p.StartsWith(@"\\") && p.Length > 3;
+        bool shared = app.Shared || Local(app.Root) && _apps.Any(a => a.Id != id && Local(a.Root)
+            && (SafetyGuard.IsPathOrSubpath(a.Root, app.Root) || SafetyGuard.IsPathOrSubpath(app.Root, a.Root)));
+        if (!shared && Local(app.Root)) roots.Add(app.Root);
+        if (AppResidue.Specific(name) && !shared)
+        foreach (var root in _roots().Where(Local))
+        {
+            roots.Add(Path.Combine(root, name));
+            if (AppResidue.Specific(app.Publisher)) roots.Add(Path.Combine(root, app.Publisher, name));
+        }
+        var seen = new HashSet<string>(AppCatalog.Names);
+        var pending = new Stack<(string path, bool program, bool cached)>();
+        foreach (var root in roots.Where(Directory.Exists))
+        {
+            try { Scanning.FastWin32Scanner.CheckRoot(root); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { partial = true; continue; }
+            pending.Push((root, AppCatalog.Names.Equals(root, app.Root), false));
+        }
+        while (pending.TryPop(out var current))
+        {
+            if (!seen.Add(current.path)) continue;
+            try
+            {
+                foreach (var f in new DirectoryInfo(current.path).EnumerateFileSystemInfos())
+                {
+                    if (++visited > 100000) { partial = true; pending.Clear(); break; }
+                    if ((f.Attributes & (FileAttributes.ReparsePoint | FileAttributes.Offline)) != 0) { partial = true; continue; }
+                    if (f is DirectoryInfo) pending.Push((f.FullName, current.program, current.cached ||
+                        f.Name.ToLowerInvariant() is "cache" or "gpucache" or "code cache" or "caches" or "shadercache"));
+                    else if (f is FileInfo file)
+                    {
+                        if (current.cached) cache += file.Length;
+                        else if (current.program) installed += file.Length;
+                        else data += file.Length;
+                    }
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { partial = true; }
+        }
+        return new { installed, data, cache, partial, shared, missing = Local(app.Root) && !Directory.Exists(app.Root) };
+    }
+
     public AppReview Start(string id)
     {
         if (_review != null) throw new InvalidOperationException("Finish or dismiss the previous review first.");

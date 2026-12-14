@@ -20,7 +20,7 @@ public sealed class ExclusionService
 
     public ExclusionService(string? customConfigPath = null)
     {
-        string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "CoreSweep");
+        string dir = Workspace.Roaming;
         _configPath = customConfigPath ?? Path.Combine(dir, "exclusions.json");
         _config = LoadInternal();
     }

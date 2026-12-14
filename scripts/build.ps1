@@ -154,6 +154,7 @@ if ($Installer) {
     foreach ($p in $IntermediatePaths) {
         Remove-SafePath $p
     }
+    & (Join-Path $Root 'scripts/winget.ps1') -Directory $releaseDir -Version ([version](Get-Item -LiteralPath $setupExe).VersionInfo.FileVersion).ToString(3)
     Write-Host "Modern installer built: $setupExe" -ForegroundColor Green
     if ($Run) {
         Start-Process $setupExe

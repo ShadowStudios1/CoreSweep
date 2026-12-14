@@ -43,9 +43,40 @@ try
             throw new IOException("File mismatch " + relative);
     }
     if (files.Count > 0) throw new IOException("Incomplete setup archive.");
+    if (Environment.GetEnvironmentVariable("CORESWEEP_TEST_HANDOFF") == "1")
+    {
+        // Start an isolated copy from the verified archive. This never touches an installed profile.
+        File.WriteAllText(Path.Combine(destination, "portable.flag"), "");
+        string profile = Directory.CreateDirectory(Path.Combine(destination, "UserData")).FullName;
+        File.WriteAllText(Path.Combine(profile, "monitor.json"), """{"usage":false,"folder":null,"minutes":30}""");
+        using var app = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+            Path.Combine(destination, "CoreSweep.exe")) { UseShellExecute = false })!;
+        if (!SpinWait.SpinUntil(() => { app.Refresh(); return app.MainWindowHandle != IntPtr.Zero; }, 15000))
+            throw new IOException("No desktop window.");
+        Thread.Sleep(3000);
+        InstallerEngine.StopRunningApp(destination);
+        if (!app.HasExited || app.ExitCode != 0) throw new IOException("Desktop handoff failed.");
+        File.WriteAllText(Path.Combine(profile, "monitor.json"),
+            System.Text.Json.JsonSerializer.Serialize(new { usage = false, folder = profile, minutes = 30 }));
+        using var observer = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+            Path.Combine(destination, "CoreSweep.exe"), "--observe") { UseShellExecute = false, CreateNoWindow = true })!;
+        if (!SpinWait.SpinUntil(() => File.Exists(Path.Combine(profile,"observer.pid")), 15000))
+            throw new IOException("No background monitor.");
+        InstallerEngine.StopRunningApp(destination);
+        if (!observer.HasExited || observer.ExitCode != 0) throw new IOException("Observer handoff failed.");
+        using var nextPackage = assembly.GetManifestResourceStream("CoreSweep.Payload.zip")!;
+        PayloadUpdate.Apply(nextPackage, destination, setup, _ => { });
+        if (!File.Exists(Path.Combine(profile,"monitor.json"))) throw new IOException("Portable settings lost.");
+        Console.WriteLine("Setup closed the packaged desktop window and monitor, then replaced the application files.");
+    }
     Console.WriteLine($"Verified a staged update, all {count} embedded files and the uninstaller.");
 }
 finally
 {
-    scratch.Delete(true);
+    // WebView2's separate browser can still be releasing its lock on the isolated test profile.
+    for (int retry = 0; ; retry++)
+    {
+        try { scratch.Delete(true); break; }
+        catch (IOException) when (retry < 50) { Thread.Sleep(200); }
+    }
 }

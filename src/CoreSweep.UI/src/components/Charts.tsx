@@ -3,7 +3,7 @@ import { motion } from 'motion/react';
 import { formatBytes, formatNumber } from '../utils/format';
 import type { SpaceBucket } from '../types/ipc';
 
-export const palette = ['#60e2b9', '#76b9fc', '#b3a0fa', '#f3b473', '#ee8897', '#55cddc', '#98a8c2'];
+export const palette = ['var(--mint)', '#a392ff', '#66c5ff', '#ff9b72', '#ff86bc', '#58decb', '#9ba6ba'];
 
 export function Ring({ groups, label, value, onPick, colors = palette }: {
   groups: SpaceBucket[]; label: string; value: string; onPick?: (type: string) => void; colors?: string[];

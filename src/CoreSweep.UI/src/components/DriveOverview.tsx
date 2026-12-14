@@ -4,6 +4,7 @@ import { bridge } from '../lib/bridge';
 import type { AnalysisReport, DriveScanSummary, DriveSummary, ScanProgressEvent } from '../types/ipc';
 import { formatBytes, formatDuration, formatNumber, scanLabel, relativePath } from '../utils/format';
 import { AnimatedBytes, AnimatedNumber } from './AnimatedCounter';
+import { SpaceMap, Dial } from './SpaceMap';
 import { Ring, AgeChart, Meter } from './Charts';
 
 interface DriveOverviewProps {
@@ -78,7 +79,7 @@ export function DriveOverview(p: DriveOverviewProps) {
 
   if (scan && !choosing) return <section className="page appear">
     <div className="row page-head">
-      <div className="min-w-0"><h1>Storage overview</h1><p className="truncate" title={scan.rootPath}>{scanLabel(scan.rootPath)} &nbsp; · &nbsp; {scan.engineUsed} &nbsp; · &nbsp; {formatDuration(scan.elapsedMs)}</p></div>
+      <div className="min-w-0"><h1>Storage map</h1><p className="truncate" title={scan.rootPath}>{scanLabel(scan.rootPath)} &nbsp; · &nbsp; {scan.engineUsed} &nbsp; · &nbsp; {formatDuration(scan.elapsedMs)}</p></div>
       <div className="actions"><button className="action refresh-scan" disabled={busy} onClick={() => p.onStartScan(scan.rootPath, scan.engineUsed === 'NTFS MFT', true)}><ArrowsClockwise/> Refresh</button>
         <button className="action primary" disabled={busy} onClick={() => setChoosing(true)}><Scan/> New scan</button></div>
     </div>
@@ -101,6 +102,7 @@ export function DriveOverview(p: DriveOverviewProps) {
       </div>
     </div>
     {scan.storageWarning && <p role="alert">{scan.storageWarning}</p>}
+    <SpaceMap key={scan.scanId} scan={scan}/>
     <div className="chart-grid">
       <article className="panel">
         <div className="row"><h2>Space by file type</h2><button className="text-link" onClick={() => p.onOpenExplorer()}>Explore <ArrowRight /></button></div>
@@ -134,7 +136,7 @@ export function DriveOverview(p: DriveOverviewProps) {
 
   return <section className="page appear">
     <div className="row page-head">
-      <div><h1>Scan storage</h1><p>See where your space goes, then choose what to clean.</p></div>
+      <div><h1>Storage overview</h1><p>Choose a drive or focus on one folder.</p></div>
       {scan && <button className="action" onClick={() => setChoosing(false)}>Back to overview</button>}
     </div>
     <div className="row index-bar">
@@ -142,19 +144,18 @@ export function DriveOverview(p: DriveOverviewProps) {
         <p>Compare up to 90 scans and search names and paths from the latest saved scan.</p></div>
       <button className="action" onClick={p.showSnapshots}>Snapshots</button>
     </div>
-    <article className="panel drive-panel">
+    <article className="panel capacity">
       <div className="row mb-4"><h2>Local drives</h2><span className="muted">{p.drives.length} available</span></div>
       <div className="actions flex-wrap">{p.drives.map(d =>
         <button key={d.rootPath} className="drive-option" aria-pressed={drive === d} onClick={() => setSelected(d.rootPath)}>
           <HardDrive size={19} />{d.label} ({d.letter}&#58;) {drive === d && <CheckCircle weight="fill" size={16}/>}
         </button>)}</div>
-      {drive ? <div className="drive-focus" key={drive.letter}>
-        <Ring groups={[{ label: 'Used', bytes: drive.usedBytes, files: 0 }, { label: 'Free', bytes: drive.freeBytes, files: 0 }]}
-          label="Used" value={`${drive.usedPercent}%`} colors={['#60e2b9', '#304256']} />
-        <div className="drive-info">
+      {drive ? <div className="focus-drive" key={drive.letter}>
+        <Dial percent={drive.usedPercent} />
+        <div className="capacity-info">
           <span className="eyebrow">{drive.fileSystem} &nbsp; · &nbsp; {drive.isSystemDrive ? 'System drive' : drive.driveType}</span>
-          <h2>{formatBytes(drive.freeBytes, 1)} free</h2>
-          <p>of {formatBytes(drive.totalBytes, 1)} total capacity</p>
+          <h2>{formatBytes(drive.freeBytes, 1)} <span>free</span></h2>
+          <p>{formatBytes(drive.usedBytes, 1)} used of {formatBytes(drive.totalBytes, 1)}</p>
           {p.isElevated && drive.supportsNtfsMft ?
             <label><input type="checkbox" checked={preferMft} onChange={e => setPreferMft(e.target.checked)} /> Direct NTFS scan</label> :
             <p className="mt-4">Parallel folder scan{drive.supportsNtfsMft && ' · Run as administrator for direct NTFS access.'}</p>}

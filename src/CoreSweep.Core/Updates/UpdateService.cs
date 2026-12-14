@@ -25,6 +25,7 @@ public sealed class UpdateService : IDisposable
     private UpdateStatus _status;
     public UpdateStatus Status { get { lock (_sync) return _status; } }
     public event Action<UpdateStatus>? Changed;
+    public event Action? InstallerStarted;
 
     public UpdateService(SemaphoreSlim activity) : this(Http, typeof(UpdateService).Assembly.GetName().Version!,
         Path.Combine(Environment.GetFolderPath(ScanService.IsProcessElevated()
@@ -47,6 +48,7 @@ public sealed class UpdateService : IDisposable
     {
         try
         {
+            if (Workspace.Portable) return File.Exists(Path.Combine(Workspace.Local, "updates.enabled"));
             using var key = Registry.CurrentUser.OpenSubKey(Preferences);
             return key?.GetValue("AutomaticUpdates") is not 0;
         }
@@ -56,6 +58,13 @@ public sealed class UpdateService : IDisposable
 
     private static void SavePreference(bool enabled)
     {
+        if (Workspace.Portable)
+        {
+            string path = Path.Combine(Workspace.Local, "updates.enabled");
+            if (enabled) Workspace.Write(path, "yes");
+            else File.Delete(path);
+            return;
+        }
         using var key = Registry.CurrentUser.CreateSubKey(Preferences);
         key.SetValue("AutomaticUpdates", enabled ? 1 : 0, RegistryValueKind.DWord);
     }
@@ -193,6 +202,7 @@ public sealed class UpdateService : IDisposable
                 Report("opening", available);
                 _launch(path);
                 Report("opened", available);
+                InstallerStarted?.Invoke();
             }
             finally { _activity.Release(); }
         }

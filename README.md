@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">CoreSweep</h1>
-<p align="center"><strong>Find large files, compare possible copies and plan a cleanup on Windows.</strong></p>
+<p align="center"><strong>Map your disk, verify duplicates and preview cleanup on Windows.</strong></p>
 <p align="center">
   <a href="#install-or-update">Install or update</a> &nbsp;·&nbsp;
   <a href="#take-a-tour">Screenshots</a> &nbsp;·&nbsp;
@@ -15,28 +15,49 @@
 
 ![CoreSweep overview showing file types, age bands, cleanup estimates and possible copies](docs/images/overview.png)
 
-CoreSweep 2.2.0 builds a local index of a drive or folder. Search, charts and cleanup suggestions share that index. Start with a project, explore an entire disk or work backward from a space target.
+CoreSweep 3.0.0 builds a local index of a drive or folder. Search, charts and cleanup suggestions share that index. Start with a project, explore an entire disk or work backward from a space target.
 
 ## Install or update
 
 **Windows 10 or 11, x64** · The self-contained build includes .NET. The interface uses the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
 - **Install** by running `CoreSweep-Setup.exe` from a trusted build. Setup requests administrator access for the machine-wide installation.
-- **Update or repair** by closing CoreSweep and running the new setup from outside the installation folder. Setup detects an existing installation, stages files and keeps backups during replacement. Exclusions and cleanup history stay in your profile. If you use 2.1.0 or earlier, run the new installer once to get automatic checks.
-- **Run portable** by keeping the entire `publish\win-x64` directory together and opening `CoreSweep.exe`.
+- **Update or repair** by running the new setup from outside the installation folder. Setup detects an existing installation, stages files and keeps backups during replacement. Exclusions and cleanup history stay in your profile. If you use 2.1.0 or earlier, run the new installer once to get automatic checks.
+- **Run portable** by extracting the entire ZIP. For isolated preferences, create an empty `portable.flag` next to `CoreSweep.exe` before opening it. Keep the `UserData` folder when upgrading. It includes held files. Isolated mode starts with automatic updates off.
 - **Choose your access level.** Standard access uses parallel folder reads. Right-click CoreSweep and choose **Run as administrator** for direct NTFS metadata scans of whole drives. Unsupported layouts fall back to folder reads.
 
 The [releases page](https://github.com/ShadowStudios1/CoreSweep/releases) lists published versions. You can also [build locally](#build-from-source). When a checksum is provided, compare it with `Get-FileHash .\CoreSweep-Setup.exe -Algorithm SHA256`.
+
+### Verify and install
+
+The release includes a local WinGet manifest. With local manifests enabled, use `winget install --manifest .\ShadowStudios.CoreSweep.yaml --interactive`. Setup requires interaction. The manifest is distributed through GitHub Releases.
+
+To verify a published installer against GitHub Actions build provenance, run `gh attestation verify .\CoreSweep-Setup.exe --repo ShadowStudios1/CoreSweep`. This is separate from Windows Authenticode signing.
 
 ### Automatic updates
 
 Open **Updates** at the bottom of the sidebar to see the last check, turn automatic checks on or off, or choose **Check now**. CoreSweep checks the latest stable GitHub release 30 seconds after launch and every six hours while open. Closing the app stops the timer. No Windows service or scheduled task is installed.
 
-When a newer release is available, CoreSweep downloads Setup, checks its size, SHA-256 digest, product and version, then opens the installer after active scans and cleanup operations finish. Windows may ask for administrator approval. Close CoreSweep and choose **Update CoreSweep** in Setup to apply it. If you decline the prompt, you can retry from **Updates**.
+When a newer release is available, CoreSweep downloads Setup, checks its size, SHA-256 digest, product and version, then opens the installer after active scans and cleanup operations finish. Windows may ask for administrator approval. CoreSweep closes automatically after Setup starts. Choose **Update CoreSweep** to apply it. Setup also requests a graceful shutdown from previous versions in the installation folder. If you decline the prompt, you can retry from **Updates**.
 
 Setup updates an installed copy. To stay portable, turn off automatic checks and extract the new portable ZIP into a fresh folder.
 
 ## Take a tour
+
+### Explore the storage map
+
+Select a segment or tile to enter a folder. Use the up arrow to return. The sunburst shows two levels of the largest entries. The treemap compares the largest 16 siblings. Use Explorer for the full listing.
+
+![Zoomable treemap of the sample Studio folder](docs/images/treemap.png)
+
+**Ctrl+K** opens the command palette. **Appearance** offers three themes, four accents, compact navigation, reduced motion and Hindi navigation labels.
+
+### Verify duplicates and recover files
+
+1. Open **Duplicates** after scanning. Choose a minimum size. Exact matching compares file sizes, the first 64 KiB and complete SHA-256 hashes. Hard-linked copies, protected files and offline content are skipped. A pass considers up to 50,000 eligible files and displays up to 100 groups with 25 files each. Scan a narrower folder if you hit a limit.
+2. Compare names, dates, paths and supported image thumbnails. **Name variants** finds related filenames across versions or formats. These matches can contain completely different work and only allow inspection. **Similar images** compares brightness patterns in up to 2,000 JPEG, BMP and PNG files up to 24 MB each. Adjust the size filter to include smaller photos. These results also require visual review.
+3. Choose a keeper. Moving a verified duplicate to **Recovery** rechecks both hashes. Files stay on the same drive as the recovery folder and continue to occupy space. Restore requires the original parent folder and an unoccupied destination.
+4. Choose a review date of 7, 30 or 90 days. Nothing expires automatically. Restore or recycle inside Recovery. The installed app keeps held files under %LOCALAPPDATA%\CoreSweep\Recovery even when uninstalling.
 
 ### See what changed
 
@@ -46,7 +67,7 @@ Turn on **Save snapshots on this PC** before a scan. Scan the same location agai
 
 - **Refresh** on a tracked folder reuses unchanged directory listings and rereads changed ones. Closing the app or switching locations ends tracking. CoreSweep falls back to a full read for direct MFT scans, interrupted tracking, incomplete access and low memory. Choose **Full scan** to recheck all entries.
 - **Search latest saved scan** works after a restart, even with the original drive disconnected. It searches file and folder names in the most recent saved location and returns up to 100 read-only matches. You need a live scan for cleanup.
-- **Clear history** removes saved scans and the name index. Saving starts off. Turning it off stops new snapshots and leaves previous ones available until cleared.
+- **Clear history** removes saved scans and the name index. Saving starts off. Turning it off stops foreground saves. Idle monitoring has its own switch under Activity.
 
 ### Scan once, explore in memory
 
@@ -60,7 +81,7 @@ Choose a drive or browse to a folder. The overview groups file sizes by type and
 
 ### Start with a space target
 
-Enter a size in GB and select **Suggest a plan**. CoreSweep considers recommended items first, then rebuildable outputs. Within each group it favors older items and looks for a smaller final item that closes the gap. Inspect the reasons and change the selection before confirming.
+Enter a size in GB and select **Suggest a plan**. CoreSweep considers recommended items first, then rebuildable outputs. Within each group it favors older items and looks for a smaller final item that closes the gap. Inspect the projected size, rebuild impact and files before confirming. **Inspect more caches** supports exact folder name lists shared as plain text. These rules can only display matches in the existing index.
 
 ![Cleanup showing a one-gigabyte target, four selected build outputs and the review button](docs/images/cleanup.png)
 
@@ -88,6 +109,15 @@ Open **Apps** without scanning a drive. Filter by publisher or name, sort by rep
 3. Keep CoreSweep open. Finish the uninstaller, then choose **Check & scan leftovers**. If you cancelled, dismiss the review. CoreSweep checks the registration again and looks for exact product folder names in local, roaming, LocalLow, ProgramData and program installation folders.
 4. Inspect the paths for profiles, saves and other work. Only selected folders go to the Recycle Bin after a second confirmation. Exclusions still apply. CoreSweep leaves registry keys alone. The app’s own uninstaller controls what it removes.
 
+**Measure** estimates installation, data and cache sizes for one application, with a 100,000-entry cap. Matching uses registered paths and exact product names. Shared or inaccessible roots may be skipped. Check apps to queue individual reviews. **Store apps & move** opens Windows Settings for supported moves and removals.
+
+### Optional background activity
+
+Both switches start off. **Activity** can run a separate process without WebView2 that outlives the main window. It resumes on the next launch after a restart. Disable both options and apply to stop. No login task is installed.
+
+- App activity samples the foreground process every ten seconds while active. Matched application IDs, last seen times, approximate duration and focus sessions stay local. Install changes compare desktop inventories every five minutes. **Stop and clear activity** removes this history.
+- Idle scans save a chosen local folder after one minute without input at the selected interval. They share the Snapshots index and replace its last searchable scan. An available NTFS journal checkpoint can skip an unchanged volume on restart. Missing or changed checkpoints require a new scan. Subsequent refreshes use folder change tracking. Clear saved scans separately under **Snapshots**.
+
 ### Privacy and limits
 
 The regular scan reads local metadata without starting Storage Sense, Windows Search, Disk Cleanup, DISM or VSS commands. Scanning works offline. Update checks contact GitHub and its release CDN. They send no scan results, app inventory or usage history. The optional Windows audit checks additional local state. Exclusions and recent cleanup history live under `%APPDATA%\CoreSweep`. WebView2 stores its profile under `%LOCALAPPDATA%\CoreSweep`.
@@ -97,6 +127,8 @@ Snapshots use a local SQLite database in `%LOCALAPPDATA%\CoreSweep\Snapshots`. I
 The index is a snapshot. Windows can delay change events or miss updates through hard links. For a definitive recheck, run a full scan. Inaccessible folders, cloud placeholders, hard links, sparse files and filesystem overhead can make size estimates differ from free-space changes. The folder scanner generally uses file length for ordinary files. Recycling usually frees space only after the bin is emptied. See the [safety policy](SECURITY.md).
 
 ## Performance
+
+One local Windows x64 3.0.0 profile run on the dependency tree indexed 13,407 files and 437 folders in **153 ms**, with **35 ms** of analysis. Managed allocation was 2.5 MiB with 2.0 MiB live after collection. Three unchanged refreshes took 49, 46 and 49 ms with 438 listings reused. Seven warm runs gave a median **5.03 ms** to find the top 100 matches for “asset” among one million synthetic file names. These engine figures exclude WebView2, desktop launch and duplicate hashing.
 
 On one Windows x64 run of the 2.2.0 profile command, a project dependency folder with 13,407 files and 437 subfolders took 163 ms to scan. The first refresh reread one directory in 75 ms. Two unchanged refreshes took 53 ms and 49 ms with zero directory listings reread. These are individual observations with the in-memory index active and snapshot saving off. They include a short delay to receive filesystem notifications. They exclude UI rendering and cleanup analysis.
 

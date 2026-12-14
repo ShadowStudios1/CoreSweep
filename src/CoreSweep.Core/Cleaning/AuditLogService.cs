@@ -32,7 +32,7 @@ public sealed class AuditLogService
 
     public AuditLogService(string? customPath = null)
     {
-        string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "CoreSweep", "logs");
+        string dir = Path.Combine(Workspace.Roaming, "logs");
         _logPath = customPath ?? Path.Combine(dir, "history.json");
     }
 

@@ -7,7 +7,7 @@ import { ExclusionManager } from './components/ExclusionManager';
 import { RemediationHub } from './components/RemediationHub';
 import { Sidebar } from './components/Sidebar';
 import { SmartCleaner } from './components/SmartCleaner';
-import { StorageExplorer } from './components/StorageExplorer';
+const StorageExplorer = lazy(() => import('./components/StorageExplorer').then(module => ({ default: module.StorageExplorer })));
 import { bridge } from './lib/bridge';
 import type {
   AnalysisProgressEvent,
@@ -25,6 +25,7 @@ import type {
   StorageNodeDto,
 } from './types/ipc';
 
+const Library = lazy(() => import('./components/Library'));
 const Snapshots = lazy(() => import('./components/Snapshots'));
 const Apps = lazy(() => import('./components/Apps').then(module => ({ default: module.Apps })));
 
@@ -37,6 +38,11 @@ const DEFAULT_EXCLUSIONS: ExclusionConfig = {
 };
 
 export function App() {
+  const [reduced, setReduced] = useState(localStorage.reduced === 'true');
+  useEffect(() => {
+    document.documentElement.dataset.reduced = String(reduced);
+    localStorage.reduced = String(reduced);
+  }, [reduced]);
   const [view, setView] = useState<AppView>('drives');
   const [status, setStatus] = useState<AppStatus | null>(null);
   const [exclusions, setExclusions] = useState<ExclusionConfig>(DEFAULT_EXCLUSIONS);
@@ -319,9 +325,10 @@ export function App() {
   }, [customDeleteNode, report, selectedIds]);
 
   return (
-    <MotionConfig reducedMotion="user">
+    <MotionConfig reducedMotion={reduced ? 'always' : 'user'}>
       <div inert={modalOpen} className="h-dvh w-full flex bg-[#0b0e14] text-[#edf2f7] overflow-hidden">
         <Sidebar
+          reduced={reduced} toggleMotion={() => setReduced(!reduced)}
           activeView={view}
           onNavigate={(next) => { setFileType(undefined); setView(next); }}
           version={status?.appVersion}
@@ -360,17 +367,17 @@ export function App() {
           )}
 
           {!hostError && view === 'explorer' && lastScan && (
-            <StorageExplorer
+            <Suspense fallback={<section className="page">Opening explorer…</section>}><StorageExplorer
               scan={lastScan}
               onExcludePath={(p, note) => handleAddExclusion(p, 'PathPrefix', note)}
               onRequestDeletePath={handleRequestDeleteNode}
               onOpenFolder={(p) => handleExecuteRemediation('OpenFolder', p)}
               initialType={fileType}
-            />
+            /></Suspense>
           )}
 
           {!hostError && view === 'cleaner' && (
-            <SmartCleaner
+            <SmartCleaner scanned={lastScan?.totalAllocatedBytes ?? 0}
               report={report}
               isAnalyzing={isAnalyzing}
               analyzeProgress={analyzeProgress}
@@ -417,7 +424,13 @@ export function App() {
               <Snapshots enabled={saveScans} toggle={toggleSaving} scan={() => setView('drives')} />
             </Suspense>
           )}
-          {!hostError && view === 'audit' && <AuditHistory entries={auditLogs} />}
+          {!hostError && (view === 'copies' || view === 'recovery' || view === 'monitor') && (
+            <Suspense fallback={<section className="page">Opening…</section>}>
+              <Library key={view} view={view} scan={lastScan} navigate={setView}
+                invalidate={() => { setLastScan(null); setReport(null); setSelectedIds(new Set()); setExtraGuides([]); }} />
+            </Suspense>
+          )}
+          {!hostError && view === 'audit'  && <AuditHistory entries={auditLogs} />}
         </main>
 
       </div>

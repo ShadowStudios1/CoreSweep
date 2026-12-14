@@ -67,7 +67,19 @@ export function Apps({ onChanged }: { onChanged: () => void }) {
   const [kept, setKept] = useState(getKept);
   const [confirm, setConfirm] = useState<InstalledApp | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
-  const { review, apps } = data;
+  const [queue, setQueue] = useState<string[]>([]);
+  const [usage, setUsage] = useState<Record<string,{last:number;sessions:number;seconds:number}>>({});
+  const { review } = data;
+  const apps = data.apps.map(a => usage[a.id] ? {...a, lastLaunch: Math.max(a.lastLaunch ?? 0,usage[a.id].last)} : a);
+  const next = apps.find(a => queue.includes(a.id) && !a.running);
+  async function measure(id:string) {
+    const m = await bridge.tool<{installed:number;data:number;cache:number;partial:boolean;missing:boolean;shared:boolean}>('footprint',{id});
+    const title = apps.find(a => a.id === id)?.name;
+    setNotice([title,m.shared ? 'Shared install · measurement skipped' :
+      ['Install ' + formatBytes(m.installed), 'Data ' + formatBytes(m.data), 'Cache ' + formatBytes(m.cache)].join(' · '),
+      m.partial && 'Partial result', m.missing && 'Registered folder missing or inaccessible'].filter(Boolean).join(' · '));
+    document.querySelector('.apps-page')?.scrollTo(0,0);
+  }
 
   async function run(label: string, task: () => Promise<void>) {
     setBusy(label);
@@ -79,6 +91,7 @@ export function Apps({ onChanged }: { onChanged: () => void }) {
   }
 
   function refresh() {
+    void bridge.tool<{stats: typeof usage}>('getMonitor').then(s => setUsage(s.stats || {})).catch(() => {});
     void run('Reading installed apps…', async () => {
       setData(await bridge.getApps());
       setSelected([]);
@@ -102,6 +115,7 @@ export function Apps({ onChanged }: { onChanged: () => void }) {
     if (!review) {
       void run('Opening uninstaller…', async () => {
         setData({ apps, review: await bridge.startUninstall(confirm.id) });
+        setQueue(q => q.filter(id => id !== confirm.id));
         document.querySelector('.apps-page')?.scrollTo(0, 0);
       });
     } else {
@@ -147,7 +161,10 @@ export function Apps({ onChanged }: { onChanged: () => void }) {
   return <section className="page apps-page appear" aria-busy={!!busy}>
     <header className="row page-head">
       <div><h1>Apps</h1><p>Review desktop apps, uninstall them and check for leftover files.</p></div>
-      <button className="action" disabled={!!busy} onClick={refresh}><ArrowClockwise />Refresh</button>
+      <div className="actions">
+      {queue.length > 0 && <button className="action primary" disabled={!next || !!busy || !!review} onClick={() => next && setConfirm(next)}>Review queue ({queue.length})</button>}
+      <button className="action" title="Move or uninstall eligible apps in Windows" onClick={() => void bridge.tool('installedSettings').catch(e => setError(String(e)))}>Store apps &amp; move</button>
+      <button className="action" disabled={!!busy} onClick={refresh}><ArrowClockwise />Refresh</button></div>
     </header>
     {busy && <p role="status" className="app-busy">{busy}</p>}
     {error && <div role="alert">{error}</div>}
@@ -199,7 +216,7 @@ export function Apps({ onChanged }: { onChanged: () => void }) {
           {i > 0 && <i className={`usage-${i - 1}`} />}{k} <b>{i ? rows.filter(r => r.group === k).length : rows.length}</b>
         </button>)}</div>
       <p>Launch history covers this Windows account and can miss activity. Unknown dates never trigger suggestions.</p>
-      <details><summary>How suggestions work</summary><p>CoreSweep matches Explorer launch records to desktop executables.
+      <details><summary>How suggestions work</summary><p>CoreSweep matches optional foreground samples and Explorer launch records to desktop executables.
         Running apps count as recent. Older apps marked Keep and likely shared components appear under Other.
         Sizes are estimates from installers. Check other users’ needs before uninstalling a shared app.
         Store-only apps may only appear in Windows Settings.</p></details>
@@ -214,17 +231,20 @@ export function Apps({ onChanged }: { onChanged: () => void }) {
       </select>
     </div>
     <section className="panel app-list">
-      <div className="app-line eyebrow"><span>Application</span><span>Last recorded launch</span><span>Size</span></div>
+      <div className="app-line eyebrow"><span>Application</span><span>Last activity</span><span>Size</span></div>
       {visible.slice(0, limit).map(({ app: a, group }) => <div key={a.id} className="app-line app-item">
         <div className="app-identity">
+          <input type="checkbox" aria-label={'Queue ' + a.name} title="Queue for individual review" disabled={a.running && !queue.includes(a.id)} checked={queue.includes(a.id)}
+            onChange={e => setQueue(e.target.checked ? [...queue,a.id] : queue.filter(id => id !== a.id))}/>
           <span className="app-letter" aria-hidden="true">{a.name[0].toUpperCase()}</span>
           <div><b>{a.name}</b><p>{[a.publisher || 'Publisher unknown', a.version, a.scope].filter(Boolean).join(' · ')}</p></div>
         </div>
         <div className={group === 'Suggested' ? 'mint' : ''}>
           {launchLabel(a)}
+          {usage[a.id] && <p>{usage[a.id].sessions} sessions · {Math.ceil(usage[a.id].seconds/60)} min</p>}
           <p>{a.shared ? 'Possible dependency' : a.lastLaunch ? new Date(a.lastLaunch).toLocaleDateString() : 'No matching record'}</p>
         </div>
-        <b>{estimate(a.bytes)}</b>
+        <button className="text-link flex-col" disabled={!!busy} title="Measure install, data and cache" onClick={() => void run('Measuring folders…',() => measure(a.id))}>{estimate(a.bytes)}<small>Measure</small></button>
         <div className="actions">
           <button className="icon-btn" aria-pressed={kept.includes(a.id)} aria-label={`Keep ${a.name} out of suggestions`}
             title="Keep out of suggestions" onClick={() => toggleKeep(a.id)}>

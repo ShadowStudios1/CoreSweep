@@ -95,6 +95,8 @@ class CoreSweepBridge {
   recycleLeftovers(ids: string[]) { return this.invoke<CleanExecutionResult>('recycleLeftovers', { ids }); }
   dismissReview() { return this.invoke<boolean>('dismissReview'); }
 
+  tool<T>(method: string, payload?: unknown) { return this.invoke<T>(method, payload); }
+
   private invoke<T>(method: string, payload?: unknown): Promise<T> {
     this.ensureInit();
     if (!window.chrome?.webview) {

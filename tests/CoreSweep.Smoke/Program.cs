@@ -46,7 +46,7 @@ internal static class Program
     {
         var view = (WebView2)window.FindName("WebView");
         var output = Directory.CreateDirectory("docs/images");
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(110));
         async Task WaitFor(string condition)
         {
             while (view.CoreWebView2 == null || await view.ExecuteScriptAsync(condition) != "true")
@@ -113,7 +113,14 @@ internal static class Program
             await Fill("form .field", sample);
             await Click("form button[type=submit]");
             await WaitFor("!!document.querySelector('.summary-strip') && !document.body.innerText.includes('Checking…')");
+            await WaitFor("!!document.querySelector('.map-key button')");
             await Capture("overview");
+            await Click(".map-toggle");
+            await WaitFor("!!document.querySelector('.tile')");
+            await Capture("treemap");
+            await Click(".map-key button");
+            await WaitFor("!!document.querySelector('.space-map .icon-btn:enabled')");
+            await Click(".space-map .icon-btn");
             await Click(".signal .text-link");
             await WaitFor("document.body.innerText.includes('byte for byte')");
             await Click(".legend button");
@@ -127,6 +134,7 @@ internal static class Program
             await Click("nav div:nth-child(3) button");
             await WaitFor("document.querySelectorAll('.candidate').length === 5");
             await Click(".plan button");
+            await WaitFor("!!document.querySelector('.simulation')");
             await WaitFor("document.querySelectorAll('.candidate input:checked').length > 0");
             await Capture("cleanup");
             await Click(".review-bar .primary");
@@ -157,10 +165,51 @@ internal static class Program
             window.Width = 980;
             window.Height = 640;
             await Task.Delay(450);
-            foreach (var i in new[] { 3, 2, 1, 4, 5, 6, 7, 8 })
+            foreach (var i in new[] { 3, 2, 1, 4, 5, 6, 7, 8, 9, 10, 11 })
             {
                 await Click($"nav div:nth-child({i}) button");
                 await Task.Delay(320);
+                if (i == 9)
+                {
+                    await WaitFor("!!document.querySelector('.find-copies')");
+                    await Click(".find-copies");
+                    await WaitFor("!!document.querySelector('.copy-result')");
+                    await WaitFor("!!document.querySelector('.copy-grid')");
+                    await Click(".copy-grid article:nth-child(2) .action:last-child");
+                    await WaitFor("document.body.innerText.includes('Confirm move')");
+                    await Click(".copy-grid article:nth-child(2) .action:last-child");
+                    await WaitFor("!!document.querySelector('.page .actions .action svg') && document.body.innerText.includes('Restore')");
+                    await Click(".page article .actions .action");
+                    await WaitFor("document.body.innerText.includes('No held copies')");
+                    if (!File.Exists(Path.Combine(sample, "Footage", "River walk (1).mov")))
+                        throw new IOException("Restore failed.");
+                    Console.WriteLine("Duplicate verification, recovery and restore passed.");
+                    string images = Directory.CreateDirectory(Path.Combine(sample, "Images")).FullName;
+                    var pixels = new byte[1024*1024*3];
+                    new Random(3).NextBytes(pixels);
+                    for (int k = 0; k < 2; ++k)
+                    {
+                        pixels[0] = (byte)k;
+                        var bitmap = System.Windows.Media.Imaging.BitmapSource.Create(1024,1024,96,96,
+                            System.Windows.Media.PixelFormats.Bgr24,null,pixels,1024*3);
+                        var encoder = new System.Windows.Media.Imaging.BmpBitmapEncoder();
+                        encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+                        using var image = File.Create(Path.Combine(images, $"Shot-{k}.bmp"));
+                        encoder.Save(image);
+                    }
+                    await Click("nav div:first-child button");
+                    await WaitFor("!!document.querySelector('form .field')");
+                    await Fill("form .field", images);
+                    await Click("form button[type=submit]");
+                    await WaitFor("!!document.querySelector('.summary-strip')");
+                    await Click("nav div:nth-child(9) button");
+                    await WaitFor("!!document.querySelector('.find-copies')");
+                    await Click(".page .panel .actions button:nth-child(3)");
+                    await Click(".find-copies");
+                    await WaitFor("document.querySelectorAll('.preview img').length === 2 && !document.body.innerText.includes('Move to recovery')");
+                    Console.WriteLine("Visual comparison and thumbnail previews passed.");
+                }
+                if (i == 11) await WaitFor("!!document.querySelector('.save-monitor')");
                 if (i == 4)
                 {
                     await WaitFor("!!document.querySelector('.apps-page[aria-busy=false]')");
@@ -177,7 +226,7 @@ internal static class Program
             await view.ExecuteScriptAsync("""
                 const native = window.chrome.webview.postMessage.bind(window.chrome.webview);
                 window.chrome.webview.postMessage = request => {
-                    if (['getStatus', 'getAuditLog'].includes(request.method)) native(request);
+                    if (['getStatus', 'getAuditLog', 'getMonitor'].includes(request.method)) native(request);
                     else window.pendingSample = request;
                 }
                 """);

@@ -8,6 +8,7 @@
 @import "@fontsource/jetbrains-mono/600.css";
 @import "./styles/tokens.css";
 @import "./styles/workspace.css";
+@import "./styles/v3.css";
 
 @layer base {
   html,
