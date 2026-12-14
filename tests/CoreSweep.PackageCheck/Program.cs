@@ -48,6 +48,7 @@ try
     if (files.Count > 0) throw new IOException("Incomplete setup archive.");
     LaunchManifest.Verify(Path.Combine(destination, "CoreSweep.exe"));
     LaunchManifest.Verify(setup);
+    WindowsIconCheck.Verify(destination, setup);
     if (Environment.GetEnvironmentVariable("CORESWEEP_TEST_NTFS") == "1")
     {
         // Only probe the build runner's temporary volume. Stop as soon as the native

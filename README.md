@@ -15,7 +15,7 @@
 
 ![CoreSweep overview showing file types, age bands, cleanup estimates and possible copies](docs/images/overview.png)
 
-CoreSweep 3.2.0 helps you see what uses space and choose what to remove. Scan a drive or folder for cleanup suggestions, or open Cache cleaner to check supported apps without a drive scan. Search, charts and cleanup suggestions share the local scan index.
+CoreSweep 3.2.1 helps you see what uses space and choose what to remove. Scan a drive or folder for cleanup suggestions, or open Cache cleaner to check supported apps without a drive scan. Search, charts and cleanup suggestions share the local scan index.
 
 ## Install or update
 

@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -25,6 +25,8 @@
 
   <ItemGroup>
     <Resource Include="Assets\CoreSweep.ico" />
+    <Content Include="Assets\CoreSweep.ico" TargetPath="CoreSweep-3.2.ico"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

@@ -6,6 +6,8 @@ using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32;
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("CoreSweep.PackageCheck")]
+
 namespace CoreSweep.Setup;
 
 public sealed record InstallOptions(
@@ -17,6 +19,10 @@ public sealed class InstallerEngine
 {
     public static string AppVersion => typeof(InstallerEngine).Assembly.GetName().Version!.ToString(3);
     private const string UninstallRegPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\CoreSweep";
+    internal const string WindowsIconFile = "CoreSweep-3.2.ico";
+    private const uint ShellItemCreated = 0x00000002;
+    private const uint ShellItemUpdated = 0x00002000;
+    private const uint ShellUnicodePath = 0x0005;
     private const string PayloadResourceName = "CoreSweep.Payload.zip";
 
     public static bool HasEmbeddedPayload()
@@ -73,6 +79,7 @@ public sealed class InstallerEngine
             string installDir = PayloadUpdate.ValidateLocation(opts.InstallDir);
             string mainExe = Path.Combine(installDir, "CoreSweep.exe");
             string uninstallerPath = Path.Combine(installDir, PayloadUpdate.Uninstaller);
+            string iconPath = Path.Combine(installDir, WindowsIconFile);
             string self = Environment.ProcessPath ?? throw new IOException("Cannot locate Setup.");
             if (self.StartsWith(installDir + "\\", StringComparison.OrdinalIgnoreCase))
                 throw new IOException("Start Setup from outside the installation directory.");
@@ -85,18 +92,21 @@ public sealed class InstallerEngine
             {
                 progress.Report((91, "Updating shortcuts..."));
                 if (opts.CreateStartMenuShortcut)
-                    CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu),
-                        "Programs", "CoreSweep.lnk"), mainExe, installDir, "CoreSweep");
-                if (opts.CreateStartMenuShortcut)
-                    CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu),
-                        "Programs", "Uninstall CoreSweep.lnk"), uninstallerPath, installDir, "Uninstall CoreSweep");
+                {
+                    string programs = Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms);
+                    CreateShortcut(Path.Combine(programs, "CoreSweep.lnk"), mainExe, installDir, "CoreSweep", iconPath);
+                    CreateShortcut(Path.Combine(programs, "Uninstall CoreSweep.lnk"), uninstallerPath, installDir, "Uninstall CoreSweep", iconPath);
+                }
                 if (opts.CreateDesktopShortcut)
                     CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),
-                        "CoreSweep.lnk"), mainExe, installDir, "CoreSweep");
+                        "CoreSweep.lnk"), mainExe, installDir, "CoreSweep", iconPath);
 
                 progress.Report((98, "Registering CoreSweep..."));
-                RegisterUninstallEntry(installDir, mainExe, uninstallerPath, Math.Max(1024, (int)(totalBytes / 1024)));
+                RegisterUninstallEntry(installDir, iconPath, uninstallerPath, Math.Max(1024, (int)(totalBytes / 1024)));
             }, progress, ct);
+            // Existing taskbar shortcuts may still refer to the executable for their icon.
+            SHChangeNotify(ShellItemUpdated, ShellUnicodePath, mainExe, IntPtr.Zero);
+            SHChangeNotify(ShellItemUpdated, ShellUnicodePath, uninstallerPath, IntPtr.Zero);
             progress.Report((100, "Installation complete"));
         }, ct);
     }
@@ -211,13 +221,13 @@ public sealed class InstallerEngine
         });
     }
 
-    private static void RegisterUninstallEntry(string installDir, string mainExe, string uninstallerPath, int estimatedKb)
+    private static void RegisterUninstallEntry(string installDir, string iconPath, string uninstallerPath, int estimatedKb)
     {
         using var key = Registry.LocalMachine.CreateSubKey(UninstallRegPath);
         key.SetValue("DisplayName", "CoreSweep");
         key.SetValue("DisplayVersion", AppVersion);
         key.SetValue("Publisher", "Shadow Studios");
-        key.SetValue("DisplayIcon", $"{mainExe},0");
+        key.SetValue("DisplayIcon", $"\"{iconPath}\",0");
         key.SetValue("InstallLocation", installDir);
         key.SetValue("UninstallString", $"\"{uninstallerPath}\" --uninstall");
         key.SetValue("QuietUninstallString", $"\"{uninstallerPath}\" --uninstall");
@@ -271,15 +281,27 @@ public sealed class InstallerEngine
         catch { }
     }
 
-    private static void CreateShortcut(string shortcutPath, string targetPath, string workDir, string description)
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern void SHChangeNotify(uint change, uint flags, string path, IntPtr unused);
+
+    internal static void CreateShortcut(string shortcutPath, string targetPath, string workDir, string description, string iconPath)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(shortcutPath)!);
+        bool existed = File.Exists(shortcutPath);
         var link = (IShellLinkW)new ShellLink();
-        link.SetPath(targetPath);
-        link.SetWorkingDirectory(workDir);
-        link.SetDescription(description);
-        link.SetIconLocation(targetPath, 0);
-        ((IPersistFile)link).Save(shortcutPath, false);
+        try
+        {
+            link.SetPath(targetPath);
+            link.SetWorkingDirectory(workDir);
+            link.SetDescription(description);
+            link.SetIconLocation(iconPath, 0);
+            ((IPersistFile)link).Save(shortcutPath, false);
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(link);
+        }
+        SHChangeNotify(existed ? ShellItemUpdated : ShellItemCreated, ShellUnicodePath, shortcutPath, IntPtr.Zero);
     }
 
     [ComImport]
