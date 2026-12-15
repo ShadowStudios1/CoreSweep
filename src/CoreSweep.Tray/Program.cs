@@ -32,6 +32,7 @@ internal sealed class TrayContext : ApplicationContext
     private readonly NotifyIcon _notification;
     private readonly ContextMenuStrip _menu = new();
     private Task? _observer;
+    private bool _quitting, _disposed;
 
     internal TrayContext()
     {
@@ -87,6 +88,8 @@ internal sealed class TrayContext : ApplicationContext
 
     private void Quit(bool closeDesktop = true)
     {
+        if (_quitting || _disposed) return;
+        _quitting = true;
         _timer.Stop();
         _notification.Visible = false;
         _updates.Dispose();
@@ -110,8 +113,9 @@ internal sealed class TrayContext : ApplicationContext
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
+        if (disposing && !_disposed)
         {
+            _disposed = true;
             _updates.Dispose();
             _stop.Cancel();
             _timer.Dispose();
