@@ -5,6 +5,7 @@ import { CleanModal } from './components/CleanModal';
 import { DriveOverview } from './components/DriveOverview';
 import { ExclusionManager } from './components/ExclusionManager';
 import { RemediationHub } from './components/RemediationHub';
+import { useDisplaySettings } from './components/DisplaySettings';
 import { Sidebar } from './components/Sidebar';
 import { SmartCleaner } from './components/SmartCleaner';
 const StorageExplorer = lazy(() => import('./components/StorageExplorer').then(module => ({ default: module.StorageExplorer })));
@@ -25,6 +26,7 @@ import type {
   StorageNodeDto,
 } from './types/ipc';
 
+const Settings = lazy(() => import('./components/Settings'));
 const CacheCleaner = lazy(() => import('./components/CacheCleaner'));
 const Library = lazy(() => import('./components/Library'));
 const Snapshots = lazy(() => import('./components/Snapshots'));
@@ -39,17 +41,13 @@ const DEFAULT_EXCLUSIONS: ExclusionConfig = {
 };
 
 export function App() {
-  const [reduced, setReduced] = useState(localStorage.reduced === 'true');
-  useEffect(() => {
-    document.documentElement.dataset.reduced = String(reduced);
-    localStorage.reduced = String(reduced);
-  }, [reduced]);
+  const display = useDisplaySettings();
   const [view, setView] = useState<AppView>('drives');
   const [status, setStatus] = useState<AppStatus | null>(null);
   const [exclusions, setExclusions] = useState<ExclusionConfig>(DEFAULT_EXCLUSIONS);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
 
-  const [saveScans, setSaveScans] = useState(() => localStorage.getItem('saveScans') === 'yes');
+  const [saveScans, setSaveScans] = useState(() => localStorage.getItem('saveScans') !== 'no');
   const toggleSaving = (enabled: boolean) => {
     localStorage.setItem('saveScans', enabled ? 'yes' : 'no');
     setSaveScans(enabled);
@@ -167,6 +165,7 @@ export function App() {
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Scan cancelled or failed');
     } finally {
+      setScanProgress(null);
       setIsScanning(false);
     }
   };
@@ -333,14 +332,14 @@ export function App() {
   }, [customDeleteNode, report, selectedIds]);
 
   return (
-    <MotionConfig reducedMotion={reduced ? 'always' : 'user'}>
+    <MotionConfig reducedMotion={display.display.reduced ? 'always' : 'user'}>
       <div inert={modalOpen} className="h-dvh w-full flex bg-[#0b0e14] text-[#edf2f7] overflow-hidden">
         <a className="skip-content" href="#main-content" onClick={event => {
           event.preventDefault();
           document.getElementById('main-content')?.focus();
         }}>Skip to page content</a>
         <Sidebar
-          reduced={reduced} toggleMotion={() => setReduced(!reduced)}
+          hindi={display.display.hindi}
           activeView={view}
           onNavigate={(next) => {
             setFileType(undefined);
@@ -383,6 +382,14 @@ export function App() {
             />
           )}
 
+          {!hostError && view === 'explorer' && !lastScan && (
+            <section className="page appear"><header className="page-head"><h1>Browse files</h1>
+              <p>See which folders and files take up the most space.</p></header>
+              <article className="panel empty-workspace"><h2>Start with a scan</h2>
+                <p>Choose a drive or folder. Its files will appear here when the scan finishes.</p>
+                <button className="action primary" onClick={()=>setView('drives')}>Choose what to scan</button></article>
+            </section>
+          )}
           {!hostError && view === 'explorer' && lastScan && (
             <Suspense fallback={<section className="page">Opening explorer…</section>}><StorageExplorer
               scan={lastScan}
@@ -443,6 +450,11 @@ export function App() {
             <RemediationHub guides={allGuides} onExecuteAction={handleExecuteRemediation} />
           )}
 
+          {!hostError && view === 'settings' && (
+            <Suspense fallback={<section className="page" role="status">Opening settings…</section>}>
+              <Settings {...display} saveScans={saveScans} toggleSaving={toggleSaving} version={status?.appVersion} />
+            </Suspense>
+          )}
           {!hostError && view === 'snapshots' && (
             <Suspense fallback={<section className="page" role="status">Reading snapshots…</section>}>
               <Snapshots enabled={saveScans} toggle={toggleSaving} scan={() => setView('drives')} />

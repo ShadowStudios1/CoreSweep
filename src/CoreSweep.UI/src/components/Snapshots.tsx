@@ -124,7 +124,7 @@ function IndexSearch({ data }: { data: SavedIndex }) {
     }
   }
   return <article className="panel index-search">
-    <h2><MagnifyingGlass />Search latest saved scan</h2>
+    <h2><MagnifyingGlass />Find a file in the latest saved scan</h2>
     <p>{latest.root} · {formatNumber(data.indexed)} entries · {date(latest)}</p>
     <p>These results show where files were when you saved this scan. Some may have moved.</p>
     {data.indexed < latest.files + latest.directories && <p>Some names weren’t saved. Scan the drive or folder again to see current files.</p>}
@@ -163,10 +163,11 @@ export default function Snapshots({ enabled, toggle, scan }: { enabled: boolean;
   const active = choice || (data?.points.length ? scope(data.points[0]) : '');
   const points = data?.points.filter(p => scope(p) === active) ?? [];
   return <section className="page appear snapshots">
-    <div className="page-head row"><div><h1>Snapshots</h1><p>See what changed since a previous scan or find files in the latest saved scan.</p></div>
+    <div className="page-head row"><div><h1>Snapshots</h1><p>Find a file from your latest saved scan or see how storage changed over time.</p></div>
       <button className="action" onClick={scan}>Overview <ArrowRight /></button>
     </div>
-    <div className="index-bar row">
+    {data && data.indexed > 0 && <IndexSearch key={data.points[0]?.id} data={data} />}
+    <div className="index-bar row snapshot-controls">
       <div><label className="actions"><input type="checkbox" checked={enabled} onChange={e => toggle(e.target.checked)} />Save snapshots on this PC</label>
         <p>{data ? `${data.points.length} of 90 saved · ${formatBytes(data.diskBytes, 1)} on disk` : 'Reading saved scans…'} · Includes file names and paths</p></div>
       {!!data?.points.length && <button className="text-link" onClick={() => setConfirm(true)}><Trash />Clear history</button>}
@@ -184,11 +185,11 @@ export default function Snapshots({ enabled, toggle, scan }: { enabled: boolean;
     {data && !data.points.length && <article className="panel"><h2><ChartLineUp className="mint" />Start a storage history</h2>
       <p>Turn on saving, then scan a drive or folder. Refresh it later to compare sizes and find growing folders.</p></article>}
     {data && !!points.length && <>
+      <h2 className="snapshot-section-title">Compare saved scans</h2>
       <select aria-label="Saved location" value={active} onChange={e => setChoice(e.target.value)} className="field history-location">
         {Array.from(roots, ([key, p]) => <option key={key} value={key}>{p.root} · {p.engine}</option>)}
       </select>
       <Compare key={active} points={points} />
-      <IndexSearch data={data} />
     </>}
   </section>;
 }

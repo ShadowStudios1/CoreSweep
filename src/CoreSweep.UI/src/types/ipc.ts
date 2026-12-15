@@ -260,7 +260,7 @@ export interface AppStatus {
   osVersion: string;
 }
 
-export type AppView = 'drives' | 'explorer' | 'cleaner' | 'apps' | 'exclusions' | 'remediation' | 'audit' | 'snapshots' | 'copies' | 'recovery' | 'monitor' | 'cache';
+export type AppView = 'drives' | 'explorer' | 'cleaner' | 'apps' | 'exclusions' | 'remediation' | 'audit' | 'snapshots' | 'copies' | 'recovery' | 'monitor' | 'cache' | 'settings';
 
 export interface InstalledApp {
   id: string;
@@ -287,7 +287,7 @@ export type AppReview = { app: InstalledApp; folders: AppFolder[] | null };
 export type AppInventory = { apps: InstalledApp[]; review: AppReview | null };
 
 export interface UpdateStatus {
-  phase: 'idle' | 'checking' | 'downloading' | 'waiting' | 'verifying' | 'opening' | 'opened' | 'current' | 'available' | 'error';
+  phase: 'idle' | 'checking' | 'downloading' | 'waiting' | 'ready' | 'verifying' | 'opening' | 'opened' | 'current' | 'available' | 'error';
   enabled: boolean;
   checkedAt: number | null;
   version: string | null;

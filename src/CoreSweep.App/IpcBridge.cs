@@ -39,15 +39,17 @@ public sealed class IpcBridge : IDisposable
     private readonly AuditLogService _auditLog = new();
     private readonly SemaphoreSlim _mutation = new(1, 1);
     private readonly UpdateService _updates;
+    private readonly bool _trayAvailable;
     private volatile bool _handingOff;
     public bool Busy => !_handingOff && _mutation.CurrentCount == 0;
     private SystemProbe? _lastProbe;
     private AnalysisReport? _lastReport;
 
-    public IpcBridge(CoreWebView2 webView, Dispatcher dispatcher, bool scheduleUpdates, string snapshotFolder)
+    public IpcBridge(CoreWebView2 webView, Dispatcher dispatcher, bool scheduleUpdates, string snapshotFolder, bool trayAvailable = false)
     {
         var home = Path.GetDirectoryName(snapshotFolder)!;
         _monitor = new ActivityMonitor(home);
+        _trayAvailable = trayAvailable;
         _copies = new CopyFinder(home);
         _ledger = new StorageLedger(snapshotFolder);
         _apps = new AppManager(_cleanupEngine);
@@ -57,7 +59,7 @@ public sealed class IpcBridge : IDisposable
         _updates.InstallerStarted += () =>
         {
             _handingOff = true;
-            _dispatcher.BeginInvoke(() => System.Windows.Application.Current.MainWindow?.Close());
+            _dispatcher.BeginInvoke(() => (System.Windows.Application.Current.MainWindow as MainWindow)?.ExitDesktop());
         };
         _updates.Changed += status => SendEvent("updateStatus", status);
         if (scheduleUpdates) _ = Task.Run(_updates.RunAsync);
@@ -82,7 +84,7 @@ public sealed class IpcBridge : IDisposable
 
     private async Task<UpdateStatus> CheckUpdates()
     {
-        await _updates.CheckAsync().ConfigureAwait(false);
+        await _updates.CheckAsync(stageOnly: true).ConfigureAwait(false);
         return _updates.Status;
     }
 
@@ -117,13 +119,25 @@ public sealed class IpcBridge : IDisposable
                 object? result = method switch
                 {
                     "getStatus" => GetStatus(),
-                    "getUpdateStatus" => _updates.Status,
+                    "getUpdateStatus" => _updates.Status.Phase == "idle" && _updates.HasPendingInstaller
+                        ? _updates.Status with { Phase = "ready" } : _updates.Status,
                     "checkUpdates" => await CheckUpdates().ConfigureAwait(false),
+                    "applyDownloadedUpdate" => await _updates.ApplyPendingAsync(allowWhenDisabled: true).ConfigureAwait(false),
                     "setAutomaticUpdates" => _updates.SetEnabled(payload.GetProperty("enabled").GetBoolean()),
+                    "getStartupOptions" => Core.StartupOptions.Read(AppContext.BaseDirectory),
+                    "quitCoreSweep" => _dispatcher.Invoke(() =>
+                    {
+                        TrayIntegration.Stop();
+                        (System.Windows.Application.Current.MainWindow as MainWindow)?.ExitDesktop();
+                        return true;
+                    }),
+                    "setStartupOptions" => Core.StartupOptions.Save(AppContext.BaseDirectory,
+                        !Core.Workspace.Portable && payload.GetProperty("startWithWindows").GetBoolean(),
+                        payload.GetProperty("keepInTray").GetBoolean()),
                     "getMonitor" => _monitor.State(),
                     "configureMonitor" => _monitor.Configure(payload.GetProperty("usage").GetBoolean(),
                         payload.GetProperty("folder").GetString(), payload.GetProperty("minutes").GetInt32(),
-                        payload.GetProperty("clear").GetBoolean()),
+                        payload.GetProperty("clear").GetBoolean(), startObserver: !_trayAvailable),
                     "inspectCaches" => (_scanService.CurrentTree ?? throw new IOException("Scan a folder first."))
                         .InspectCaches(payload.GetProperty("names").Deserialize<string[]>() ?? [], _exclusionService.GetConfig()),
                     "findCopies" => FindCopies(payload),

@@ -30,7 +30,7 @@ try
     if (File.Exists(outdated) || File.ReadAllText(unrelated) != "keep") throw new IOException("Unsafe file replacement.");
     var files = Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
         .ToDictionary(f => Path.GetRelativePath(directory, f), StringComparer.OrdinalIgnoreCase);
-    foreach (string required in new[] { "CoreSweep.exe", "CoreSweep.dll", "CoreSweep.Core.dll", @"wwwroot\index.html" })
+    foreach (string required in new[] { "CoreSweep.exe", "CoreSweep.Tray.exe", "CoreSweep.dll", "CoreSweep.Core.dll", @"wwwroot\index.html" })
         if (!files.ContainsKey(required)) throw new IOException("Missing " + required);
     if (!files.Keys.Any(f => Path.GetFileName(f) == "WebView2Loader.dll")) throw new IOException("Missing WebView2 loader.");
     int count = files.Count;
@@ -92,6 +92,13 @@ try
         using var nextPackage = assembly.GetManifestResourceStream("CoreSweep.Payload.zip")!;
         PayloadUpdate.Apply(nextPackage, destination, setup, _ => { });
         if (!File.Exists(Path.Combine(profile,"monitor.json"))) throw new IOException("Portable settings lost.");
+        using var tray = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+            Path.Combine(destination, "CoreSweep.Tray.exe")) { UseShellExecute = false })!;
+        if (!SpinWait.SpinUntil(() => File.Exists(Path.Combine(profile, "observer.pid")) || tray.HasExited, 15000) || tray.HasExited)
+            throw new IOException("The notification-area app did not start its background monitor.");
+        InstallerEngine.StopRunningApp(destination);
+        if (!tray.HasExited || tray.ExitCode != 0) throw new IOException("Setup could not close the notification-area app.");
+        Console.WriteLine("Verified the notification-area app starts the monitor and exits for Setup.");
         Console.WriteLine("Setup closed the packaged desktop window and monitor, then replaced the application files.");
     }
     Console.WriteLine($"Verified a staged update, all {count} embedded files and the uninstaller.");

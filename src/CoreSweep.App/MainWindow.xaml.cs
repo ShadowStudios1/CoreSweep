@@ -16,7 +16,10 @@ public partial class MainWindow : Window
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
     private IpcBridge? _bridge;
-    private bool _closing, _waiting, _closed;
+    private bool _closing, _waiting, _closed, _exitExplicitly;
+    private readonly bool _trayAvailable;
+    private readonly EventWaitHandle _showRequest = new(false, EventResetMode.AutoReset,
+        $@"Local\CoreSweep.Show.{Environment.ProcessId}");
     private readonly EventWaitHandle _exitRequest = new(false, EventResetMode.AutoReset,
         $@"Local\CoreSweep.DesktopStop.{Environment.ProcessId}");
 
@@ -25,13 +28,16 @@ public partial class MainWindow : Window
 
     public MainWindow() : this(true) { }
 
-    public MainWindow(bool scheduleUpdates, string? testProfile = null)
+    public MainWindow(bool scheduleUpdates, string? testProfile = null, bool trayAvailable = false)
     {
         _scheduleUpdates = scheduleUpdates;
+        _trayAvailable = trayAvailable;
         _testProfile = testProfile;
         Closing += (_, e) =>
         {
             if (_closing) return;
+            if (!_exitExplicitly && _trayAvailable && !Core.StartupOptions.Read(AppContext.BaseDirectory).KeepInTray)
+                TrayIntegration.Stop();
             if (_bridge?.Busy == true)
             {
                 e.Cancel = true;
@@ -47,18 +53,35 @@ public partial class MainWindow : Window
         var listener = ThreadPool.RegisterWaitForSingleObject(_exitRequest, (_, _) =>
         {
             if (!Dispatcher.HasShutdownStarted)
-                Dispatcher.BeginInvoke(() => { if (!_closed) Close(); });
+                Dispatcher.BeginInvoke(() => { if (!_closed) ExitDesktop(); });
+        }, null, Timeout.Infinite, executeOnlyOnce: false);
+        var show = ThreadPool.RegisterWaitForSingleObject(_showRequest, (_, _) =>
+        {
+            if (!Dispatcher.HasShutdownStarted) Dispatcher.BeginInvoke(() =>
+            {
+                if (_closed) return;
+                if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+                Activate();
+            });
         }, null, Timeout.Infinite, executeOnlyOnce: false);
         Closed += (_, _) =>
         {
             _closed = true;
             listener.Unregister(null);
+            show.Unregister(null);
+            _showRequest.Dispose();
             _exitRequest.Dispose();
             _bridge?.Dispose();
             WebView.Dispose();
         };
         SourceInitialized += OnSourceInitialized;
         Loaded += OnLoaded;
+    }
+
+    internal void ExitDesktop()
+    {
+        _exitExplicitly = true;
+        Close();
     }
 
     private void OnSourceInitialized(object? sender, EventArgs e)
@@ -102,7 +125,7 @@ public partial class MainWindow : Window
                 args.Cancel = args.Uri != "https://coresweep.local/index.html";
             WebView.CoreWebView2.NewWindowRequested += (_, args) => args.Handled = true;
             _bridge = new IpcBridge(WebView.CoreWebView2, Dispatcher, _scheduleUpdates,
-                Path.Combine(_testProfile ?? Path.GetDirectoryName(userDataFolder)!, "Snapshots"));
+                Path.Combine(_testProfile ?? Path.GetDirectoryName(userDataFolder)!, "Snapshots"), _trayAvailable);
             WebView.CoreWebView2.WebMessageReceived += _bridge.OnWebMessageReceived;
 
             string wwwroot = Path.Combine(AppContext.BaseDirectory, "wwwroot");

@@ -32,6 +32,9 @@ export function DriveOverview(p: DriveOverviewProps) {
   const [error, setError] = useState('');
   const drive = p.drives.find(d => d.rootPath === selected) ?? p.drives[0];
   const scan = p.lastScan;
+  useEffect(() => {
+    if (scan?.scanId) setChoosing(false);
+  }, [scan?.scanId]);
   const progress = p.scanProgress;
   const [checking, setChecking] = useState(-1);
   const [results, setResults] = useState<Record<number, string>>({});
@@ -159,12 +162,12 @@ export function DriveOverview(p: DriveOverviewProps) {
           {p.isElevated && drive.supportsNtfsMft ?
             <label><input type="checkbox" checked={preferMft} onChange={e => setPreferMft(e.target.checked)} /> Use the faster scan (NTFS)</label> :
             <p className="mt-4">This drive will be scanned folder by folder.{drive.supportsNtfsMft && ' '}</p>}
-          <button className="action primary" disabled={busy} onClick={() => p.onStartScan(drive.rootPath, preferMft && p.isElevated && drive.supportsNtfsMft)}>
+          <button className="action primary" disabled={busy} onClick={() => { setChoosing(false); p.onStartScan(drive.rootPath, preferMft && p.isElevated && drive.supportsNtfsMft); }}>
             <Scan /> Scan drive {drive.letter}</button>
         </div>
       </div> : <p>No accessible drives found. Try a local folder below.</p>}
     </article>
-    <form className="panel" onSubmit={e => { e.preventDefault(); if (path.trim() && !busy) p.onStartScan(path.trim(), false); }}>
+    <form className="panel" onSubmit={e => { e.preventDefault(); if (path.trim() && !busy) { setChoosing(false); p.onStartScan(path.trim(), false); } }}>
       <h2>Scan a folder</h2><p>Focus on one project, download folder or local library.</p>
       <div className="actions mt-4">
         <input className="field grow" aria-label="Folder path" value={path} placeholder="Enter a local folder path" onChange={e => setPath(e.target.value)} />

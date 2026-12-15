@@ -69,21 +69,25 @@ public sealed class UpdateTests : IDisposable
     }
 
     [Fact]
-    public async Task NewVersionDownloadsVerifiesWaitsAndLaunchesOnce()
+    public async Task BackgroundDownloadWaitsForRestartAndVerifiesAgain()
     {
         _server.Redirect = "https://release-assets.githubusercontent.com/example";
         using var service = Service();
         await _activity.WaitAsync();
         var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         service.Changed += s => { if (s.Phase == "waiting") waiting.TrySetResult(); };
-        var check = service.CheckAsync(true);
+        await service.CheckAsync(automatic: true);
+        Assert.Equal("ready", service.Status.Phase);
+        Assert.Empty(_opened);
+        Assert.True(service.HasPendingInstaller);
+        var check = service.ApplyPendingAsync();
         await Task.WhenAny(waiting.Task, check).WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal("waiting", service.Status.Phase);
         await service.CheckAsync();
         Assert.Empty(_opened);
-        Assert.Equal(1, _server.Checks);
+        Assert.Equal(2, _server.Checks);
         _activity.Release();
-        await check;
+        Assert.True(await check);
         Assert.Equal("opened", service.Status.Phase);
         Assert.Equal(_server.Bytes, File.ReadAllBytes(Assert.Single(_opened)));
         await service.CheckAsync(true);
@@ -149,7 +153,7 @@ public sealed class UpdateTests : IDisposable
     public async Task DisableCancelsPendingLaunchAndManualCheckStillWorks()
     {
         using var service = Service();
-        service.Changed += s => { if (s.Phase == "waiting" && s.Enabled) service.SetEnabled(false); };
+        service.Changed += s => { if (s.Phase == "downloading" && s.Enabled) service.SetEnabled(false); };
         await service.CheckAsync(true);
         Assert.False(service.Status.Enabled);
         Assert.False(_saved);

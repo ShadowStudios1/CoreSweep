@@ -18,19 +18,23 @@ public sealed class UpdateService : IDisposable
     private readonly SemaphoreSlim _activity;
     private readonly Action<string> _launch;
     private readonly Action<bool> _save;
+    private Func<bool>? _read;
+    private bool _secureLaunch;
     private readonly CancellationTokenSource _stop = new();
     private readonly object _sync = new();
     private CancellationTokenSource? _active;
-    private Version? _offered;
     private UpdateStatus _status;
     public UpdateStatus Status { get { lock (_sync) return _status; } }
     public event Action<UpdateStatus>? Changed;
     public event Action? InstallerStarted;
 
     public UpdateService(SemaphoreSlim activity) : this(Http, typeof(UpdateService).Assembly.GetName().Version!,
-        Path.Combine(Environment.GetFolderPath(ScanService.IsProcessElevated()
-            ? Environment.SpecialFolder.ProgramFiles : Environment.SpecialFolder.LocalApplicationData),
-            "CoreSweep Updates"), activity, ReadPreference(), SavePreference, Launch) { }
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "CoreSweep Updates"), activity, ReadPreference(), SavePreference, Launch)
+    {
+        _read = ReadPreference;
+        _secureLaunch = ScanService.IsProcessElevated();
+    }
 
     internal UpdateService(HttpClient client, Version current, string cache, SemaphoreSlim activity, bool enabled,
         Action<bool> save, Action<string> launch)
@@ -73,7 +77,8 @@ public sealed class UpdateService : IDisposable
     {
         using var process = Process.Start(new ProcessStartInfo(path)
         {
-            UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(path)!
+            UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(path)!,
+            Arguments = "--apply-update"
         }) ?? throw new IOException("Could not open Setup.");
     }
 
@@ -100,7 +105,32 @@ public sealed class UpdateService : IDisposable
         }
     }
 
-    public Task RunAsync() => ScheduleAsync(TimeSpan.FromSeconds(30), TimeSpan.FromHours(6));
+    public Task RunAsync() => ScheduleAsync(TimeSpan.FromSeconds(30), TimeSpan.FromHours(1));
+
+    public bool HasPendingInstaller
+    {
+        get
+        {
+            var path = Path.Combine(_cache, GitHubUpdates.Installer);
+            if (!File.Exists(path)) return false;
+            try
+            {
+                CheckPath(_cache);
+                if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) return false;
+                return Version.TryParse(FileVersionInfo.GetVersionInfo(path).FileVersion, out var version) &&
+                    new Version(version.Major, version.Minor, version.Build) > _current;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or Win32Exception)
+            { return false; }
+        }
+    }
+
+    public async Task<bool> ApplyPendingAsync(bool allowWhenDisabled = false)
+    {
+        if ((!allowWhenDisabled && !Status.Enabled) || !HasPendingInstaller) return false;
+        await CheckAsync(launchOnStartup: true);
+        return Status.Phase == "opened";
+    }
 
     internal async Task ScheduleAsync(TimeSpan initial, TimeSpan interval)
     {
@@ -109,11 +139,25 @@ public sealed class UpdateService : IDisposable
             await Task.Delay(initial, _stop.Token);
             while (!_stop.IsCancellationRequested)
             {
+                SyncPreference();
                 await CheckAsync(automatic: true);
                 await Task.Delay(interval, _stop.Token);
             }
         }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+    }
+
+    public void SyncPreference()
+    {
+        if (_read == null) return;
+        bool enabled = _read();
+        lock (_sync)
+        {
+            if (_status.Enabled == enabled) return;
+            _status = _status with { Enabled = enabled };
+            if (!enabled) _active?.Cancel();
+            Changed?.Invoke(_status);
+        }
     }
 
     private static void CheckPath(string path)
@@ -158,7 +202,7 @@ public sealed class UpdateService : IDisposable
         finally { File.Delete(partial); }
     }
 
-    public async Task CheckAsync(bool automatic = false)
+    public async Task CheckAsync(bool automatic = false, bool launchOnStartup = false, bool stageOnly = false)
     {
         CancellationTokenSource operation;
         lock (_sync)
@@ -166,6 +210,7 @@ public sealed class UpdateService : IDisposable
             if (_stop.IsCancellationRequested || _active != null || automatic && !_status.Enabled) return;
             _active = operation = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
         }
+        if (launchOnStartup) operation.CancelAfter(TimeSpan.FromSeconds(10));
         var ct = operation.Token;
         Version? available = null;
         try
@@ -178,12 +223,6 @@ public sealed class UpdateService : IDisposable
                 return;
             }
             available = release.Version;
-            if (automatic && _offered == available)
-            {
-                Report("available", available, checkedNow: true);
-                return;
-            }
-
             Report("downloading", available, checkedNow: true);
             CheckPath(_cache);
             Directory.CreateDirectory(_cache);
@@ -192,15 +231,21 @@ public sealed class UpdateService : IDisposable
             using var lease = new FileStream(Path.Combine(_cache, "download.lock"), FileMode.CreateNew,
                 FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
             var path = Path.Combine(_cache, GitHubUpdates.Installer);
-            using var file = await PrepareAsync(path, release, ct);
+            using var file = launchOnStartup ? await OpenVerifiedAsync(path, release, ct)
+                : await PrepareAsync(path, release, ct);
+            if (automatic || stageOnly)
+            {
+                Report("ready", available, checkedNow: true);
+                return;
+            }
             Report("waiting", available);
             await _activity.WaitAsync(ct);
             try
             {
                 ct.ThrowIfCancellationRequested();
-                _offered = available;
                 Report("opening", available);
-                _launch(path);
+                if (_secureLaunch) await LaunchFromProtectedFolder(file, release, ct);
+                else _launch(path);
                 Report("opened", available);
                 InstallerStarted?.Invoke();
             }
@@ -223,6 +268,29 @@ public sealed class UpdateService : IDisposable
         {
             lock (_sync) { _active = null; operation.Dispose(); }
         }
+    }
+
+    private async Task LaunchFromProtectedFolder(FileStream verified, SetupRelease release, CancellationToken ct)
+    {
+        string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "CoreSweep Updates");
+        CheckPath(directory);
+        Directory.CreateDirectory(directory);
+        CheckPath(directory);
+        string lockPath = Path.Combine(directory, "download.lock");
+        using var lease = new FileStream(lockPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
+        string setup = Path.Combine(directory, GitHubUpdates.Installer);
+        string partial = setup + ".part";
+        File.Delete(partial);
+        try
+        {
+            verified.Position = 0;
+            await using (var output = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                await verified.CopyToAsync(output, ct);
+            File.Move(partial, setup, overwrite: true);
+            using var held = await OpenVerifiedAsync(setup, release, ct);
+            _launch(setup);
+        }
+        finally { File.Delete(partial); }
     }
 
     public void Dispose() => _stop.Cancel();

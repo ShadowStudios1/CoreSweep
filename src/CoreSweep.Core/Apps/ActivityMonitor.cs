@@ -24,16 +24,17 @@ public sealed class ActivityMonitor(string folder)
     }
 
     private int Pid => Read<int>(LockPath);
+    public MonitorOptions Options() => Read<MonitorOptions>(OptionsPath) ?? new(true, null, 30);
     private static string StopName(int pid) => $@"Local\CoreSweep.Stop.{pid}";
     public MonitorState State()
     {
-        var saved = Read<MonitorState>(StatePath) ?? new(new(false, null, 30), false, null, 0, [], []);
-        var options = Read<MonitorOptions>(OptionsPath) ?? new(false, null, 30);
+        var saved = Read<MonitorState>(StatePath) ?? new(new(true, null, 30), false, null, 0, [], []);
+        var options = Options();
         using var handle = EventWaitHandle.TryOpenExisting(StopName(Pid), out var signal) ? signal : null;
         return saved with { Options = options, Running = handle != null };
     }
 
-    public MonitorState Configure(bool usage, string? location, int minutes, bool clear = false)
+    public MonitorState Configure(bool usage, string? location, int minutes, bool clear = false, bool startObserver = true)
     {
         if (location != null)
         {
@@ -50,7 +51,12 @@ public sealed class ActivityMonitor(string folder)
             try
             {
                 using var p = Process.GetProcessById(pid);
-                if (!p.WaitForExit(10000)) throw new IOException("The monitor is still stopping. Retry in a moment.");
+                if (p.ProcessName == "CoreSweep.Tray")
+                {
+                    if (!SpinWait.SpinUntil(() => !State().Running, 10000))
+                        throw new IOException("The monitor is still stopping. Try again in a moment.");
+                }
+                else if (!p.WaitForExit(10000)) throw new IOException("The monitor is still stopping. Try again in a moment.");
             }
             catch (ArgumentException) { }
         }
@@ -58,7 +64,7 @@ public sealed class ActivityMonitor(string folder)
         var options = new MonitorOptions(usage, location, Math.Clamp(minutes, 5, 1440));
         if (State().Options.Folder != location) File.Delete(Path.Combine(folder, "journal.json"));
         Workspace.Write(OptionsPath, JsonSerializer.Serialize(options, Json));
-        EnsureRunning();
+        if (startObserver) EnsureRunning();
         return State();
     }
 
@@ -99,7 +105,7 @@ public sealed class ActivityMonitor(string folder)
         return root + "|" + BitConverter.ToUInt64(data) + "|" + BitConverter.ToInt64(data, 16);
     }
 
-    public void Observe()
+    public void Observe(CancellationToken token = default)
     {
         Directory.CreateDirectory(folder);
         using var stop = new EventWaitHandle(false, EventResetMode.ManualReset, StopName(Environment.ProcessId));
@@ -107,84 +113,92 @@ public sealed class ActivityMonitor(string folder)
         var initial = State();
         if (!initial.Options.Usage && initial.Options.Folder == null) return;
         Workspace.Write(LockPath, Environment.ProcessId.ToString());
+        using var stopOnExit = token.Register(() => stop.Set());
         using var scan = new ScanService();
-        var cancel = ThreadPool.RegisterWaitForSingleObject(stop, (_, _) => scan.CancelActiveScan(), null, Timeout.Infinite, true);
-        var ledger = new StorageLedger(Path.Combine(folder, "Snapshots"));
-        var state = initial;
-        var next = DateTime.UtcNow;
-        var apps = new List<InstalledApp>();
-        var nextCatalog = DateTime.MinValue;
-        int previous = 0;
-        bool changed = false;
-        int sample = 0;
-        string checkpointFile = Path.Combine(folder, "journal.json");
-        do
+        try
         {
-            try
+            var cancel = ThreadPool.RegisterWaitForSingleObject(stop, (_, _) => scan.CancelActiveScan(), null, Timeout.Infinite, true);
+            var ledger = new StorageLedger(Path.Combine(folder, "Snapshots"));
+            var state = initial;
+            var next = DateTime.UtcNow;
+            var apps = new List<InstalledApp>();
+            var nextCatalog = DateTime.MinValue;
+            int previous = 0;
+            bool changed = false;
+            int sample = 0;
+            string checkpointFile = Path.Combine(folder, "journal.json");
+            do
             {
-                bool idle = Idle();
-                if (state.Options.Usage)
+                try
                 {
-                    if (DateTime.UtcNow >= nextCatalog)
+                    bool idle = Idle();
+                    if (state.Options.Usage)
                     {
-                        var current = AppCatalog.Read();
-                        var installed = current.Select(a => a.Name).ToArray();
-                        var prior = Read<string[]>(Path.Combine(folder, "catalog.json"));
-                        if (prior != null)
+                        if (DateTime.UtcNow >= nextCatalog)
                         {
-                            var changes = installed.Except(prior).Select(x => "Added · " + x)
-                                .Concat(prior.Except(installed).Select(x => "Removed · " + x));
-                            state = state with { Changes = changes.Concat(state.Changes).Take(50).ToArray() };
-                        }
-                        Workspace.Write(Path.Combine(folder, "catalog.json"), JsonSerializer.Serialize(installed));
-                        apps = current;
-                        nextCatalog = DateTime.UtcNow.AddMinutes(5);
-                        changed = true;
-                    }
-                    GetWindowThreadProcessId(GetForegroundWindow(), out int pid);
-                    if (!idle && pid > 0)
-                    {
-                        using var p = Process.GetProcessById(pid);
-                        using var module = p.MainModule;
-                        if (module?.FileName is string exe)
-                        {
-                            var app = apps.Where(a => AppCatalog.Names.Equals(a.Icon, exe) ||
-                                a.Root.Length > 0 && exe.StartsWith(a.Root + "\\", StringComparison.OrdinalIgnoreCase))
-                                .OrderByDescending(a => a.Root.Length).FirstOrDefault();
-                            if (app != null)
+                            var current = AppCatalog.Read();
+                            var installed = current.Select(a => a.Name).ToArray();
+                            var prior = Read<string[]>(Path.Combine(folder, "catalog.json"));
+                            if (prior != null)
                             {
-                                var old = state.Stats.GetValueOrDefault(app.Id) ?? new(0, 0, 0);
-                                state.Stats[app.Id] = new(DateTimeOffset.Now.ToUnixTimeMilliseconds(),
-                                    old.Sessions + (pid == previous ? 0 : 1), old.Seconds + 10);
-                                changed = true;
+                                var changes = installed.Except(prior).Select(x => "Added · " + x)
+                                    .Concat(prior.Except(installed).Select(x => "Removed · " + x));
+                                state = state with { Changes = changes.Concat(state.Changes).Take(50).ToArray() };
+                            }
+                            Workspace.Write(Path.Combine(folder, "catalog.json"), JsonSerializer.Serialize(installed));
+                            apps = current;
+                            nextCatalog = DateTime.UtcNow.AddMinutes(5);
+                            changed = true;
+                        }
+                        GetWindowThreadProcessId(GetForegroundWindow(), out int pid);
+                        if (!idle && pid > 0)
+                        {
+                            using var p = Process.GetProcessById(pid);
+                            using var module = p.MainModule;
+                            if (module?.FileName is string exe)
+                            {
+                                var app = apps.Where(a => AppCatalog.Names.Equals(a.Icon, exe) ||
+                                    a.Root.Length > 0 && exe.StartsWith(a.Root + "\\", StringComparison.OrdinalIgnoreCase))
+                                    .OrderByDescending(a => a.Root.Length).FirstOrDefault();
+                                if (app != null)
+                                {
+                                    var old = state.Stats.GetValueOrDefault(app.Id) ?? new(0, 0, 0);
+                                    state.Stats[app.Id] = new(DateTimeOffset.Now.ToUnixTimeMilliseconds(),
+                                        old.Sessions + (pid == previous ? 0 : 1), old.Seconds + 10);
+                                    changed = true;
+                                }
                             }
                         }
+                        previous = idle ? 0 : pid;
                     }
-                    previous = idle ? 0 : pid;
-                }
-                if (state.Options.Folder is string path && idle && DateTime.UtcNow >= next)
-                {
-                    next = DateTime.UtcNow.AddMinutes(state.Options.Minutes);
-                    var checkpoint = Checkpoint(path);
-                    if (checkpoint == null || checkpoint != Read<string>(checkpointFile) || scan.CurrentTree != null)
+                    if (state.Options.Folder is string path && idle && DateTime.UtcNow >= next)
                     {
-                        var result = scan.ScanDriveOrFolder(path, "idle", false, refresh: true, saveTo: ledger);
-                        if (result.Saved) Workspace.Write(checkpointFile, JsonSerializer.Serialize(checkpoint));
-                        state = state with { LastScan = DateTimeOffset.Now.ToUnixTimeMilliseconds(), Error = result.StorageWarning };
-                        changed = true;
+                        next = DateTime.UtcNow.AddMinutes(state.Options.Minutes);
+                        var checkpoint = Checkpoint(path);
+                        if (checkpoint == null || checkpoint != Read<string>(checkpointFile) || scan.CurrentTree != null)
+                        {
+                            var result = scan.ScanDriveOrFolder(path, "idle", false, refresh: true, saveTo: ledger);
+                            if (result.Saved) Workspace.Write(checkpointFile, JsonSerializer.Serialize(checkpoint));
+                            state = state with { LastScan = DateTimeOffset.Now.ToUnixTimeMilliseconds(), Error = result.StorageWarning };
+                            changed = true;
+                        }
                     }
                 }
-            }
-            catch (Exception e) when (e is System.ComponentModel.Win32Exception or ArgumentException or InvalidOperationException) { previous = 0; }
-            catch (OperationCanceledException) { break; }
-            catch (Exception e) { state = state with { Error = e.Message }; changed = true; }
-            if (changed && sample++ % 6 == 0)
-            {
-                Workspace.Write(StatePath, JsonSerializer.Serialize(state, Json));
-                changed = false;
-            }
-        } while (!stop.WaitOne(10000));
-        cancel.Unregister(null);
-        if (changed) Workspace.Write(StatePath, JsonSerializer.Serialize(state, Json));
+                catch (Exception e) when (e is System.ComponentModel.Win32Exception or ArgumentException or InvalidOperationException) { previous = 0; }
+                catch (OperationCanceledException) { break; }
+                catch (Exception e) { state = state with { Error = e.Message }; changed = true; }
+                if (changed && sample++ % 6 == 0)
+                {
+                    Workspace.Write(StatePath, JsonSerializer.Serialize(state, Json));
+                    changed = false;
+                }
+            } while (!stop.WaitOne(10000));
+            cancel.Unregister(null);
+            if (changed) Workspace.Write(StatePath, JsonSerializer.Serialize(state, Json));
+        }
+        finally
+        {
+            if (Pid == Environment.ProcessId) File.Delete(LockPath);
+        }
     }
 }

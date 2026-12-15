@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32;
+using CoreSweep.Core;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("CoreSweep.PackageCheck")]
 
@@ -107,6 +108,7 @@ public sealed class InstallerEngine
             // Existing taskbar shortcuts may still refer to the executable for their icon.
             SHChangeNotify(ShellItemUpdated, ShellUnicodePath, mainExe, IntPtr.Zero);
             SHChangeNotify(ShellItemUpdated, ShellUnicodePath, uninstallerPath, IntPtr.Zero);
+            StartupOptions.RegisterDefault(installDir);
             progress.Report((100, "Installation complete"));
         }, ct);
     }
@@ -194,6 +196,7 @@ public sealed class InstallerEngine
 
             progress.Report((20, "Removing the saved data you selected..."));
             ProfileRemoval.Apply(options);
+            StartupOptions.Register(fullDir, false);
             progress.Report((30, "Removing Windows shortcuts..."));
             TryDeleteFile(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu), "Programs", "Uninstall CoreSweep.lnk"));
             TryDeleteFile(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu), "Programs", "CoreSweep.lnk"));
@@ -242,14 +245,21 @@ public sealed class InstallerEngine
 
     public static void StopRunningApp(string installDir)
     {
-        foreach (var p in Process.GetProcessesByName("CoreSweep"))
+        foreach (var p in Process.GetProcessesByName("CoreSweep").Concat(Process.GetProcessesByName("CoreSweep.Tray")))
         {
             using (p)
             {
                 try
                 {
-                    if (p.HasExited || !string.Equals(p.MainModule?.FileName, Path.Combine(installDir, "CoreSweep.exe"),
+                    if (p.HasExited || !string.Equals(p.MainModule?.FileName, Path.Combine(installDir,
+                        p.ProcessName == "CoreSweep" ? "CoreSweep.exe" : StartupOptions.TrayExecutable),
                         StringComparison.OrdinalIgnoreCase)) continue;
+                    if (EventWaitHandle.TryOpenExisting($@"Local\CoreSweep.TrayStop.{p.Id}", out var tray))
+                    {
+                        using (tray) tray.Set();
+                        if (!p.WaitForExit(20000)) throw new IOException("CoreSweep is still closing. Please try again.");
+                        continue;
+                    }
                     // Request a normal WPF shutdown. Never kill a process or target a different installation.
                     if (EventWaitHandle.TryOpenExisting($@"Local\CoreSweep.DesktopStop.{p.Id}", out var desktop))
                     {

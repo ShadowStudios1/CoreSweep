@@ -15,7 +15,7 @@
 
 ![CoreSweep overview showing file types, age bands, cleanup estimates and possible copies](docs/images/overview.png)
 
-CoreSweep 3.2.1 helps you see what uses space and choose what to remove. Scan a drive or folder for cleanup suggestions, or open Cache cleaner to check supported apps without a drive scan. Search, charts and cleanup suggestions share the local scan index.
+CoreSweep 3.3.0 helps you see what uses space and choose what to remove. Scan a drive or folder for cleanup suggestions, or open Cache cleaner to check supported apps without a drive scan. Search, charts and cleanup suggestions share the local scan index.
 
 ## Install or update
 
@@ -37,9 +37,11 @@ To verify a published installer against GitHub Actions build provenance, run `gh
 
 ### Automatic updates
 
-Open **Updates** at the bottom of the sidebar to see the last check, turn automatic checks on or off, or choose **Check now**. CoreSweep checks the latest stable GitHub release 30 seconds after launch and every six hours while open. Closing the app stops the timer. No Windows service or scheduled task is installed.
+Open **Settings → Software updates** to check for an update or control automatic checks. CoreSweep checks 30 seconds after launch and roughly once an hour while running. It saves a verified download while you work.
 
-When a newer release is available, CoreSweep downloads Setup, checks its size, SHA-256 digest, product and version, then opens the installer after active scans and cleanup operations finish. Windows may ask for administrator approval. CoreSweep closes automatically after Setup starts. Choose **Update CoreSweep** to apply it. Setup also requests a graceful shutdown from previous versions in the installation folder. If you decline the prompt, you can retry from **Updates**.
+Choose **Quit CoreSweep** from Settings or the icon next to the Windows clock. The next time you open the installed app, a small update window shows progress and CoreSweep reopens when it finishes.
+
+![CoreSweep Settings with background, display, and update preferences](docs/images/settings.png)
 
 Setup updates an installed copy. To stay portable, turn off automatic checks and extract the new portable ZIP into a fresh folder.
 
@@ -62,7 +64,7 @@ Select a segment or tile to enter a folder. Use the up arrow to return. The sunb
 
 ### See what changed
 
-Turn on **Save snapshots on this PC** before a scan. Scan the same location again or choose **Refresh**, then open **Snapshots**. Select two scans to compare net size and the largest changes by immediate file, folder or file type. Select a point on the chart to review an earlier scan. Growth can include moved files, new downloads and updates.
+CoreSweep saves snapshots by default. Change this in **Settings → Saved scans**. Scan the same location again or choose **Refresh**, then open **Snapshots**. Select two scans to compare net size and the largest changes by immediate file, folder or file type. Select a point on the chart to review an earlier scan. Growth can include moved files, new downloads and updates.
 
 ![Storage snapshots showing a sample project growing between two scans](docs/images/snapshots.png)
 
@@ -130,7 +132,7 @@ Open **Apps** without scanning a drive. Filter by publisher or name, sort by rep
 
 **Measure** estimates installation, data and cache sizes for one application, with a 100,000-entry cap. Matching uses registered paths and exact product names. Shared or inaccessible roots may be skipped. Check apps to queue individual reviews. **Store apps & move** opens Windows Settings for supported moves and removals.
 
-### Optional background activity
+### Background activity and settings
 
 Both switches start off. **Activity** can run a separate process without WebView2 that outlives the main window. It resumes on the next launch after a restart. Disable both options and apply to stop. No login task is installed.
 

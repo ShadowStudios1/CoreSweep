@@ -83,16 +83,29 @@ internal static class Program
             """);
 
         await WaitFor("!!document.querySelector('form .field')");
-        await WaitFor("!!document.querySelector('.update-trigger:enabled')");
         await Click("[data-view=cleaner]");
         await WaitFor("!!document.querySelector('.quick-scan')");
         await Click(".cache-shortcut");
         await WaitFor("!!document.querySelector('.cache-page[aria-busy=false] .friendly-hero')");
         await Click("[data-view=drives]");
-        await Click(".update-trigger");
-        await WaitFor("!!document.querySelector('.update-panel[open] input[type=checkbox]') && document.body.innerText.includes('Check now')");
-        await Click(".update-panel .dismiss-update");
-        await WaitFor("!document.querySelector('.update-panel[open]')");
+        await view.ExecuteScriptAsync("""
+            window.sendSettingsFixture = window.chrome.webview.postMessage;
+            window.chrome.webview.postMessage = request => {
+              if (request.method === 'getStartupOptions') window.startupFixture = request.id;
+              else window.sendSettingsFixture.call(window.chrome.webview, request);
+            };
+            """);
+        await Click("[data-view=settings]");
+        await WaitFor("!!window.startupFixture && !!document.querySelector('.settings-page [role=switch]')");
+        var startupFixture = JsonSerializer.Deserialize<string>(await view.ExecuteScriptAsync("window.startupFixture"));
+        view.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new {
+            type = "response", ok = true, id = startupFixture,
+            data = new { startWithWindows = true, keepInTray = true, trayAvailable = true }
+        }));
+        await WaitFor("document.querySelector('.setting-choice input')?.checked && document.body.innerText.includes('Check now')");
+        await Capture("settings");
+        await view.ExecuteScriptAsync("window.chrome.webview.postMessage = window.sendSettingsFixture");
+        await Click("[data-view=drives]");
         var staging = Directory.CreateTempSubdirectory("CoreSweep-Sample-");
         try
         {
@@ -123,7 +136,7 @@ internal static class Program
             Add("Projects/Tools/target/debug.pdb", 244, 103);
             for (int i = 0; i < 210; i++) Add($"Design/Notes/Shot-{i}.txt", 0, i + 1);
 
-            await Click(".save-scans");
+            await WaitFor("document.querySelector('.save-scans').checked");
             await Fill("form .field", sample);
             await Click("form button[type=submit]");
             await WaitFor("!!document.querySelector('.summary-strip') && !document.body.innerText.includes('Checking…')");
@@ -200,6 +213,14 @@ internal static class Program
             await Click(".snapshots .action.danger");
             await WaitFor("document.body.innerText.includes('Start a storage history')");
             Console.WriteLine("Incremental refresh, snapshot history, offline search and clearing passed.");
+            await Click("[data-view=drives]");
+            await WaitFor("!!document.querySelector('.refresh-scan:enabled')");
+            await Click(".page-head .primary");
+            await WaitFor("!!document.querySelector('form .field')");
+            await Fill("form .field", sample);
+            await Click("form button[type=submit]");
+            await WaitFor("!!document.querySelector('.summary-strip') && !!document.querySelector('.refresh-scan:enabled') && !document.querySelector('.scan-panel')");
+            Console.WriteLine("A second scan exits the scan screen and restores Overview.");
             window.Width = 980;
             window.Height = 640;
             await Task.Delay(450);
@@ -251,12 +272,11 @@ internal static class Program
                 {
                     await WaitFor("document.querySelectorAll('.protection-options [role=switch]').length === 4 && !!document.querySelector('.protected-folders .primary')");
                     await Click(".rail .prefs");
-                    await WaitFor("document.querySelector('.command[open]')?.textContent.includes('Use larger text')");
-                    await Click(".command label:has(input):nth-of-type(2) input");
+                    await WaitFor("document.querySelector('.settings-page')?.textContent.includes('Use larger text')");
+                    await Click(".settings-grid section:nth-child(3) label.setting-choice input");
                     await WaitFor("document.documentElement.dataset.largeText === 'true'");
-                    await Click(".command label:has(input):nth-of-type(2) input");
-                    await Click(".command .row button");
-                    await WaitFor("!document.querySelector('.command[open]')");
+                    await Click(".settings-grid section:nth-child(3) label.setting-choice input");
+                    await Click("[data-view=exclusions]");
                 }
                 if (i == 12) await WaitFor("!!document.querySelector('.save-monitor')");
                 if (i == 4)

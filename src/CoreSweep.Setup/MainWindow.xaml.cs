@@ -19,11 +19,12 @@ public partial class MainWindow : Window
     private readonly InstallerEngine _engine = new();
     private readonly bool _uninstallMode;
     private bool _finished;
+    private bool _automatic;
     private bool _busy;
     private readonly bool _updateMode;
     private string _installedDir = string.Empty;
 
-    public MainWindow(bool uninstallMode = false)
+    public MainWindow(bool uninstallMode = false, bool automatic = false)
     {
         InitializeComponent();
         _uninstallMode = uninstallMode;
@@ -61,7 +62,7 @@ public partial class MainWindow : Window
                 SubtitleText.Text = "CoreSweep closes automatically. Your exclusions and history are kept.";
                 ActionBtn.Content = "Update CoreSweep";
                 // Older clients stay open after launching the downloaded installer.
-                if (Path.GetFileName(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory)) == "CoreSweep Updates" &&
+                if (!automatic && Path.GetFileName(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory)) == "CoreSweep Updates" &&
                     InstallerEngine.HasEmbeddedPayload())
                     Loaded += async (_, _) =>
                     {
@@ -94,6 +95,20 @@ public partial class MainWindow : Window
                 ActionBtn.IsEnabled = false;
                 RuntimeBannerText.Text = "Payload not embedded in this debug binary. Build with ./scripts/build.ps1 -Installer to package CoreSweep-Setup.exe.";
             }
+        }
+        if (automatic && _updateMode && InstallerEngine.HasEmbeddedPayload() &&
+            Version.TryParse(FileVersionInfo.GetVersionInfo(Path.Combine(_installedDir, "CoreSweep.exe")).FileVersion, out var installed) &&
+            Version.Parse(InstallerEngine.AppVersion + ".0") > installed)
+        {
+            _automatic = true;
+            Width = 560;
+            Height = 290;
+            ResizeMode = ResizeMode.NoResize;
+            Title = "Updating CoreSweep";
+            SubtitleText.Text = "CoreSweep will open when the update is ready.";
+            ConfigurePanel.Visibility = Visibility.Collapsed;
+            ActionBtn.Visibility = CancelBtn.Visibility = Visibility.Collapsed;
+            Loaded += (_, _) => OnActionClick(this, new RoutedEventArgs());
         }
     }
 
@@ -149,12 +164,13 @@ public partial class MainWindow : Window
         UninstallPanel.Visibility = Visibility.Collapsed;
         ProgressPanel.Visibility = Visibility.Visible;
 
-        double maxBarWidth = Math.Max(460, ProgressPanel.ActualWidth > 44 ? ProgressPanel.ActualWidth - 44 : 482);
+        double maxBarWidth = Math.Max(100, ProgressPanel.ActualWidth > 44 ? ProgressPanel.ActualWidth - 44 : Width - 92);
 
         var progress = new Progress<(int Pct, string Status)>(update =>
         {
             ProgressPercentText.Text = $"{update.Pct}%";
-            ProgressStatusText.Text = update.Status;
+            ProgressStatusText.Text = !_automatic ? update.Status : update.Pct < 84
+                ? "Getting the new version ready…" : update.Pct < 100 ? "Installing the update…" : "Update complete.";
 
             double targetW = maxBarWidth * Math.Clamp(update.Pct, 0, 100) / 100.0;
             var anim = new DoubleAnimation(targetW, TimeSpan.FromMilliseconds(160))
@@ -186,6 +202,16 @@ public partial class MainWindow : Window
                     DesktopShortcutCheck.IsChecked == true,
                     StartMenuShortcutCheck.IsChecked == true);
                 await _engine.InstallAsync(opts, progress);
+                if (_automatic)
+                {
+                    ProgressStatusText.Text = "Update complete. Opening CoreSweep…";
+                    await Task.Delay(650);
+                    using var app = Process.Start(new ProcessStartInfo(Path.Combine(_installedDir, "CoreSweep.exe"), "--skip-update")
+                        { UseShellExecute = true, WorkingDirectory = _installedDir });
+                    _busy = false;
+                    Close();
+                    return;
+                }
 
                 ProgressPanel.Visibility = Visibility.Collapsed;
                 CompletePanel.Visibility = Visibility.Visible;
@@ -200,6 +226,12 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            if (_automatic)
+            {
+                _automatic = false;
+                Height = 505;
+                ActionBtn.Visibility = CancelBtn.Visibility = Visibility.Visible;
+            }
             MessageBox.Show($"Setup encountered an error:\n{ex.Message}", "CoreSweep Setup", MessageBoxButton.OK, MessageBoxImage.Error);
             ProgressPanel.Visibility = Visibility.Collapsed;
             ConfigurePanel.Visibility = _uninstallMode ? Visibility.Collapsed : Visibility.Visible;

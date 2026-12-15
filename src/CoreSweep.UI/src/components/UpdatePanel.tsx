@@ -40,7 +40,7 @@ export function UpdatePanel({ version }: { version?: string }) {
     idle: 'Updates', checking: 'Checking…', current: 'Up to date',
     downloading: `Downloading ${state?.percent ?? 0}%`, verifying: 'Verifying…',
     waiting: 'Update ready', opening: 'Opening Setup…', opened: 'Setup launched',
-    available: 'Update available', error: 'Check failed'
+    available: 'Update available', ready: 'Ready to install', error: 'Check failed'
   }[phase];
   const Icon = phase === 'current' ? CheckCircle : busy ? ArrowsClockwise : DownloadSimple;
   return <>
@@ -65,7 +65,7 @@ export function UpdatePanel({ version }: { version?: string }) {
         {(error || state?.message) && <p role="alert">{error || state?.message}</p>}
       </section>
       <label><input type="checkbox" checked={!!state?.enabled} disabled={saving || !state}
-        onChange={event => void change(event.target.checked)} />Check automatically every 6 hours</label>
+        onChange={event => void change(event.target.checked)} />Check automatically every hour</label>
       <p>CoreSweep checks for updates while it’s open. Your scans and app list stay on this PC.</p>
       <p>When an update is ready, CoreSweep opens Setup and closes. Windows may ask for permission. Choose Update CoreSweep in Setup to finish.</p>
       <button className="action primary" disabled={busy || saving} onClick={() => void check()}>

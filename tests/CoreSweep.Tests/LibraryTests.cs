@@ -101,14 +101,15 @@ public sealed class LibraryTests : IDisposable
     }
 
     [Fact]
-    public void MonitorStartsDisabledAndResetClearsOnlyItsOwnData()
+    public void MonitorDefaultsToUsageAndResetPreservesOptOutAndUnrelatedFiles()
     {
         var monitor = new ActivityMonitor(_temp.FullName);
         Assert.False(monitor.State().Running);
-        Assert.False(monitor.State().Options.Usage);
+        Assert.True(monitor.State().Options.Usage);
         File.WriteAllText(Path.Combine(_temp.FullName,"catalog.json"),"[]");
         var reset = monitor.Configure(false,null,1,true);
         Assert.Equal(5,reset.Options.Minutes);
+        Assert.False(new ActivityMonitor(_temp.FullName).State().Options.Usage);
         Assert.False(File.Exists(Path.Combine(_temp.FullName,"catalog.json")));
         Assert.True(File.Exists(_other));
     }

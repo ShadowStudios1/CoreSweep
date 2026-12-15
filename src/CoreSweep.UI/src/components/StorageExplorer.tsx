@@ -107,29 +107,29 @@ export function StorageExplorer({
   const canGoUp = !!parentCrumb;
 
   return (
-    <div className="h-full flex flex-col overflow-hidden appear">
-      <div className="px-6 pt-5 pb-3 border-b border-slate-200/[0.07] space-y-3 shrink-0">
-        <div className="row">
-          <h1 className="section-title">Explorer</h1>
-          <div className="actions">
+    <section className="browse-page h-full flex flex-col overflow-hidden appear">
+      <div className="browse-toolbar">
+        <div className="row browse-head">
+          <div><h1>Browse files</h1><p>Explore the latest scan, or search for an item by name.</p></div>
+          <div className="actions browse-search">
             <MagnifyingGlass size={19} />
-            <input type="search" className="field" placeholder="Search the entire scan" value={searchQuery} aria-label="Search files and folders"
-              onChange={e => { setTab('search'); setSearchQuery(e.target.value); }} onFocus={() => setTab('search')} />
+            <input type="search" className="field" placeholder="Search files and folders" value={searchQuery} aria-label="Search files and folders"
+              onChange={e => { setTab('search'); setSearchQuery(e.target.value); }} />
           </div>
         </div>
         <div className="row flex-wrap">
           <div className="segments">
             {(['tree', 'largestFolders', 'largest', 'search'] as const).map((key, i) =>
               <button key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>
-                {['Folders', 'Largest folders', 'Largest files', 'Search'][i]}
+                {['Browse folders', 'Largest folders', 'Largest files', 'Search results'][i]}
               </button>)}
           </div>
           {tab === 'tree' && <div className="actions">
-            <select className="field" aria-label="Sort by" value={sortBy} onChange={e => { setSortBy(e.target.value as typeof sortBy); setPage(0); }}>
-              <option value="allocated">Size</option><option value="files">File count</option>
+            <select className="field" aria-label="Sort files by" value={sortBy} onChange={e => { setSortBy(e.target.value as typeof sortBy); setPage(0); }}>
+              <option value="allocated">Sort by size</option><option value="files">Sort by file count</option>
               <option value="name">Name</option><option value="modified">Last modified</option>
             </select>
-            <button className="action" onClick={() => { setDesc(!desc); setPage(0); }}>{desc ? '↓ Descending' : '↑ Ascending'}</button>
+            <button className="action" onClick={() => { setDesc(!desc); setPage(0); }}>{desc ? '↓ High to low' : '↑ Low to high'}</button>
           </div>}
           {tab === 'largestFolders' && <select className="field" aria-label="Rank folders by" value={folderMode} onChange={e => setFolderMode(e.target.value as typeof folderMode)}>
             <option value="subtree">Include subfolders</option><option value="direct">Direct files only</option>
@@ -225,9 +225,9 @@ export function StorageExplorer({
       <div key={[tab, page, currentNodeId, sortBy, desc].join()} className="flex-1 overflow-y-auto px-6 py-3">
         <div className="rounded-xl border border-slate-200/[0.08] bg-[#111620] overflow-hidden">
           <div className="grid grid-cols-[minmax(0,1fr)_120px_64px_72px_105px] gap-3 px-4 py-2.5 border-b border-slate-200/[0.07] text-[11px] font-medium text-slate-400 bg-[#141a26]">
-            <span>Name & Path</span>
+            <span>Name and location</span>
             <span className="text-right">Size on Disk</span>
-            <span className="text-right">Share</span>
+            <span className="text-right">Of folder</span>
             <span className="text-right">Files</span>
             <span className="text-right">Actions</span>
           </div>
@@ -240,7 +240,7 @@ export function StorageExplorer({
             </div>
           ) : activeList.length === 0 ? (
             <div className="p-10 text-center text-[13px] text-slate-400">
-              {tab === 'search' ? 'Enter a name or adjust the filters to see matching items.' : 'No entries to show.'}
+              {tab === 'search' ? 'No files match these filters. Try a shorter name or clear the filters.' : 'No entries to show.'}
             </div>
           ) : (
             <AnimatePresence mode="wait">
@@ -293,7 +293,7 @@ export function StorageExplorer({
 
                           {node.isReparsePoint && (
                             <span className="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 text-slate-400 shrink-0">
-                              Junction
+                              Folder link
                             </span>
                           )}
                         </div>
@@ -386,6 +386,6 @@ export function StorageExplorer({
           <button className="action" disabled={children.length <= pageSize} onClick={() => setPage(page + 1)}>Next</button>
         </div>}
       </div>}
-    </div>
+    </section>
   );
 }

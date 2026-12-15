@@ -16,6 +16,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\CoreSweep.Core\StartupOptions.cs" Link="StartupOptions.cs" />
     <Resource Include="..\CoreSweep.App\Assets\CoreSweep.ico" Link="Assets\CoreSweep.ico" />
   </ItemGroup>
 

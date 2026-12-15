@@ -1,6 +1,6 @@
 # CoreSweep safety policy
 
-Starting with 3.0.2, the installed and portable CoreSweep.exe launchers request administrator privileges through the [Windows application manifest](https://learn.microsoft.com/en-us/windows/win32/sbscs/application-manifests#requestedexecutionlevel). Cancelling elevation prevents startup. This applies to the full application, including cleanup and the optional background monitor. Use only a trusted installation directory and keep the accompanying DLLs and interface files protected from modification. Entering another account’s administrator credentials switches the profile used for settings, app inventory and activity. Setup installs for all users.
+Starting with 3.0.2, the installed and portable CoreSweep.exe launchers request administrator privileges through the [Windows application manifest](https://learn.microsoft.com/en-us/windows/win32/sbscs/application-manifests#requestedexecutionlevel). Cancelling elevation prevents startup. This applies to the desktop application, including cleanup. Use only a trusted installation directory and keep the accompanying DLLs and interface files protected from modification. Entering another account’s administrator credentials switches the profile used for settings, app inventory and activity. Setup installs for all users.
 
 ## What to review before cleanup
 
@@ -22,7 +22,7 @@ Exclusions and up to 100 cleanup records are stored in the current user's roamin
 
 The installed uninstaller keeps profile data by default. Selecting snapshots removes the local scan database and its sidecar files. Other switches cover preferences (including CoreSweep’s WebView2 profile), activity and history, and downloaded update files. Files in Recovery and portable UserData are preserved. Review which Windows account is shown before confirming.
 
-Snapshot saving is opt-in. SQLite keeps paths, sizes, timestamps and aggregate counts for the current user under `%LOCALAPPDATA%\CoreSweep\Snapshots`. File names and paths can reveal sensitive information, especially after elevated scans. The database relies on Windows profile access controls and has no separate application-level encryption. Disable saving before indexing confidential locations. Clear snapshots to remove them from the active database. This does not erase independent backups.
+CoreSweep saves snapshots by default. You can turn saving off in Settings. SQLite keeps paths, sizes, timestamps and aggregate counts for the current user under `%LOCALAPPDATA%\CoreSweep\Snapshots`. File names and paths can reveal sensitive information, especially after elevated scans. The database relies on Windows profile access controls and has no separate application-level encryption. Disable saving before indexing confidential locations. Clear snapshots to remove them from the active database. This does not erase independent backups.
 
 Saved results never become a cleanup plan or a live tree. A full scan is available when recent filesystem changes, inaccessible items or hard links make comparisons uncertain.
 
@@ -30,7 +30,7 @@ Saved results never become a cleanup plan or a live tree. A full scan is availab
 
 The native updater trusts the public ShadowStudios1/CoreSweep GitHub repository and GitHub’s HTTPS infrastructure. It accepts newer stable three-part version tags only. Setup must match the fixed repository asset URL, size, GitHub SHA-256 digest, expected product metadata and release version. Verification is repeated on cached files, and the file stays read-locked through launch. A digest from the release host cannot independently authenticate the publisher. Protect repository write access and release tags accordingly.
 
-Update checks are enabled by default while the app is running. The switch in the sidebar is stored per user under HKCU\Software\Shadow Studios\CoreSweep. One completed installer is cached for retries under CoreSweep Updates in LocalAppData or, for elevated sessions, Program Files. The updater opens interactive Setup. It does not force-close CoreSweep or bypass Windows elevation.
+Update checks are enabled by default and can be turned off in Settings. Background checks only download the installer. CoreSweep verifies the cached download again before opening Setup.
 
 ## Reporting an issue
 

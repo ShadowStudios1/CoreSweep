@@ -111,6 +111,10 @@ if ($Installer) {
         -c Release -r win-x64 --self-contained $selfContainedFlag -p:DebugType=None -p:DebugSymbols=false -o $stageDir
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish (CoreSweep.App) failed with exit code $LASTEXITCODE" }
 
+    dotnet publish (Join-Path $Root "src\CoreSweep.Tray\CoreSweep.Tray.csproj") `
+        -c Release -r win-x64 --self-contained $selfContainedFlag -p:DebugType=None -p:DebugSymbols=false -o $stageDir
+    if ($LASTEXITCODE -ne 0) { throw "Could not build the notification-area app." }
+
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     if (Test-Path $payloadZip) { Remove-Item $payloadZip -Force }
     [System.IO.Compression.ZipFile]::CreateFromDirectory($stageDir, $payloadZip, [System.IO.Compression.CompressionLevel]::Optimal, $false)

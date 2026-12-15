@@ -63,7 +63,7 @@ export default function Library({view,scan,navigate,invalidate}:{view:AppView;sc
   }
   const status = <>{busy && <p className="mint mb-4" role="status">{busy}</p>}{message && <div className="panel" role="status">{message}</div>}</>;
   if (view === 'monitor') return <section className="page appear">
-    <div className="row page-head"><div><h1>Activity</h1><p>Choose what CoreSweep checks in the background. These options start off.</p></div>
+    <div className="row page-head"><div><h1>Activity</h1><p>See what CoreSweep has noticed about the apps you use.</p></div>
       <span className="actions"><Pulse className={state?.running ? 'mint':''}/>{state?.running ? 'Running' : 'Stopped'}</span></div>
     {status}
     {state && <>
@@ -117,34 +117,39 @@ export default function Library({view,scan,navigate,invalidate}:{view:AppView;sc
     })}
   </section>;
   return <section className="page appear">
-    <div className="row page-head"><div><h1>Duplicates</h1><p>Compare local media, documents and archives in the current scan.</p></div>
-      <button className="action" onClick={() => navigate('recovery')}>Recovery</button></div>
+    <div className="row page-head"><div><h1>Duplicates</h1><p>Find copies you can set aside after checking which one to keep.</p></div>
+      <button className="action" onClick={() => navigate('recovery')}><Archive/> Files in Recovery</button></div>
+    {!scan && <article className="panel empty-workspace"><h2>Start with a scan</h2>
+      <p>Scan a drive or folder to give CoreSweep a place to look for copies.</p>
+      <button className="action primary" onClick={()=>navigate('drives')}>Choose what to scan</button></article>}
     {status}
-    <article className="panel">
+    {scan && <article className="panel duplicate-controls">
+      <h2>What would you like to find?</h2>
       <div className="row flex-wrap">
-        <div className="actions">{['Exact files','Name variants','Similar images'].map((label,i) => <button className="action" disabled={!!busy} key={label}
+        <div className="actions">{['Identical files','Similar names','Similar images'].map((label,i) => <button className="action" disabled={!!busy} key={label}
           aria-pressed={mode === i} onClick={() => {setMode(i); setResult(undefined);}}>{label}</button>)}</div>
         <div className="actions"><select className="field" aria-label="Minimum file size" disabled={!!busy} value={minimum} onChange={e => {setResult(undefined);setMinimum(Number(e.target.value));}}>
           {[0,1,10,100].map(n => <option key={n} value={n}>{n ? n+' MB and larger' : 'Any nonempty file'}</option>)}</select>
           {busy === 'Comparing…' ? <button className="action" onClick={() => void bridge.tool('stopCopies')}>Stop</button> :
-          <button className="action primary find-copies" disabled={!!busy || !scan} onClick={search}><MagnifyingGlass/>Compare</button>}</div>
+          <button className="action primary find-copies" disabled={!!busy || !scan} onClick={search}><MagnifyingGlass/>Find matches</button>}</div>
       </div>
-      <p>{mode === 2 ? 'Compare brightness patterns in up to 2,000 JPEG, PNG and BMP files under 24 MB. Matches are approximate and read-only.' : mode === 1 ? 'Groups similar filenames across formats and versions. Review only. The contents may differ.' :
+      <p>{mode === 2 ? 'Look for pictures that resemble each other. Open them to check before making changes.' : mode === 1 ? 'Find names that look alike. Open each result to check whether its contents match.' :
         'Looks for files with matching contents. Protected files and files available only online are skipped.'}</p>
-    </article>
+    </article>}
     {result && <div className="row mb-4 copy-result"><b>{result.groups.length} groups · {result.considered} considered · {result.skipped} skipped {result.limited && '· Result limit reached'}</b>
       {group && <select className="field" aria-label="Group" value={which} onChange={e => {setWhich(Number(e.target.value)); setKeep(undefined); setConfirm('');}}>
         {result.groups.map((g,i) => <option value={i} key={i}>{i+1} · {g.items[0].path.split('\\').pop()?.slice(0,26)} ({g.items.length})</option>)}</select>}</div>}
     {group && <>
-      {group.exact && <div className="row mb-4"><p>Suggested keeper uses the shortest name, then earliest modification. Check the location.</p>
+      {group.exact && <div className="row mb-4"><p>Choose the copy to keep. You can set aside the others in Recovery.</p>
         <select className="field" aria-label="Review after" value={days} onChange={e => setDays(+e.target.value)}>
           {[7,30,90].map(n => <option key={n} value={n}>Review in {n} days</option>)}</select></div>}
       <div className="copy-grid">{group.items.map(item => <article className="panel" key={item.id}>
         <div className="preview"><Thumbnail item={item}/></div>
-        <b className="break-all">{item.path}</b>
+        <b className="break-all">{item.path.split('\\').at(-1)}</b>
+        <p className="break-all">{item.path}</p>
         <p>{formatBytes(item.bytes)} · {new Date(item.modified).toLocaleDateString()}</p>
         <div className="actions mt-4">
-          <button className="icon-btn" title="Show in Explorer" onClick={() => void run('Opening…',async () => {
+          <button className="icon-btn" title="Show in File Explorer" aria-label="Show in File Explorer" onClick={() => void run('Opening…',async () => {
             const r = await bridge.executeRemediation('OpenFolder',item.path); if (!r.ok) setMessage(r.message);
           })}><FolderOpen/></button>
           {group.exact && <><button className="action" disabled={!!busy} aria-pressed={item.id===keeper} onClick={() => {setKeep(item.id);setConfirm('');}}>Keep</button>

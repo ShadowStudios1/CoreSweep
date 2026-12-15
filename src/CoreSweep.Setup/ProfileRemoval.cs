@@ -20,6 +20,8 @@ internal static class ProfileRemoval
         {
             using var key = Registry.CurrentUser.OpenSubKey(@"Software\Shadow Studios\CoreSweep", writable:true);
             key?.DeleteValue("AutomaticUpdates", throwOnMissingValue:false);
+            key?.DeleteValue("KeepInTray", throwOnMissingValue:false);
+            key?.DeleteValue("StartWithWindows", throwOnMissingValue:false);
         }
     }
 

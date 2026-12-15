@@ -10,7 +10,7 @@ public partial class App : Application
         bool uninstallMode = string.Equals(System.IO.Path.GetFileName(Environment.ProcessPath),
             PayloadUpdate.Uninstaller, StringComparison.OrdinalIgnoreCase) || e.Args.Any(a => a.Equals("--uninstall", StringComparison.OrdinalIgnoreCase) ||
                                              a.Equals("/uninstall", StringComparison.OrdinalIgnoreCase));
-        var win = new MainWindow(uninstallMode);
+        var win = new MainWindow(uninstallMode, !uninstallMode && e.Args is ["--apply-update"]);
         win.Show();
     }
 }
