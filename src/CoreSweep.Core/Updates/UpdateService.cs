@@ -125,10 +125,10 @@ public sealed class UpdateService : IDisposable
         }
     }
 
-    public async Task<bool> ApplyPendingAsync(bool allowWhenDisabled = false)
+    public async Task<bool> InstallLatestAsync(bool allowWhenDisabled = false)
     {
-        if ((!allowWhenDisabled && !Status.Enabled) || !HasPendingInstaller) return false;
-        await CheckAsync(launchOnStartup: true);
+        if (!allowWhenDisabled && !Status.Enabled) return false;
+        await CheckAsync(launchOnStartup: !allowWhenDisabled);
         return Status.Phase == "opened";
     }
 
@@ -202,6 +202,27 @@ public sealed class UpdateService : IDisposable
         finally { File.Delete(partial); }
     }
 
+    private async Task<FileStream> AcquireDownloadAsync(bool wait, CancellationToken ct)
+    {
+        // The tray may already be downloading this release. Reuse its file when it finishes.
+        var path = Path.Combine(_cache, "download.lock");
+        var elapsed = Stopwatch.StartNew();
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                return new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                    1, FileOptions.DeleteOnClose);
+            }
+            catch (IOException e) when (wait && elapsed.Elapsed < TimeSpan.FromMinutes(20) &&
+                (e.HResult & 0xffff) is 32 or 80 or 183)
+            {
+                await Task.Delay(250, ct);
+            }
+        }
+    }
+
     public async Task CheckAsync(bool automatic = false, bool launchOnStartup = false, bool stageOnly = false)
     {
         CancellationTokenSource operation;
@@ -210,13 +231,15 @@ public sealed class UpdateService : IDisposable
             if (_stop.IsCancellationRequested || _active != null || automatic && !_status.Enabled) return;
             _active = operation = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
         }
-        if (launchOnStartup) operation.CancelAfter(TimeSpan.FromSeconds(10));
         var ct = operation.Token;
         Version? available = null;
         try
         {
             Report("checking");
-            var release = await _source.LatestAsync(_current, ct);
+            // Bound offline startup time without cutting off a large Setup download.
+            using var lookup = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            if (launchOnStartup) lookup.CancelAfter(TimeSpan.FromSeconds(6));
+            var release = await _source.LatestAsync(_current, lookup.Token);
             if (release == null)
             {
                 Report("current", checkedNow: true);
@@ -228,11 +251,9 @@ public sealed class UpdateService : IDisposable
             Directory.CreateDirectory(_cache);
             CheckPath(_cache);
             // Serialize downloads across windows. Only one verified setup is cached for retries.
-            using var lease = new FileStream(Path.Combine(_cache, "download.lock"), FileMode.CreateNew,
-                FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
+            using var lease = await AcquireDownloadAsync(!automatic, ct);
             var path = Path.Combine(_cache, GitHubUpdates.Installer);
-            using var file = launchOnStartup ? await OpenVerifiedAsync(path, release, ct)
-                : await PrepareAsync(path, release, ct);
+            using var file = await PrepareAsync(path, release, ct);
             if (automatic || stageOnly)
             {
                 Report("ready", available, checkedNow: true);
@@ -288,6 +309,7 @@ public sealed class UpdateService : IDisposable
                 await verified.CopyToAsync(output, ct);
             File.Move(partial, setup, overwrite: true);
             using var held = await OpenVerifiedAsync(setup, release, ct);
+            ct.ThrowIfCancellationRequested();
             _launch(setup);
         }
         finally { File.Delete(partial); }

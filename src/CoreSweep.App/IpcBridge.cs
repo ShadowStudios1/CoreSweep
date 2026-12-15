@@ -122,7 +122,7 @@ public sealed class IpcBridge : IDisposable
                     "getUpdateStatus" => _updates.Status.Phase == "idle" && _updates.HasPendingInstaller
                         ? _updates.Status with { Phase = "ready" } : _updates.Status,
                     "checkUpdates" => await CheckUpdates().ConfigureAwait(false),
-                    "applyDownloadedUpdate" => await _updates.ApplyPendingAsync(allowWhenDisabled: true).ConfigureAwait(false),
+                    "applyDownloadedUpdate" => await _updates.InstallLatestAsync(allowWhenDisabled: true).ConfigureAwait(false),
                     "setAutomaticUpdates" => _updates.SetEnabled(payload.GetProperty("enabled").GetBoolean()),
                     "getStartupOptions" => Core.StartupOptions.Read(AppContext.BaseDirectory),
                     "quitCoreSweep" => _dispatcher.Invoke(() =>

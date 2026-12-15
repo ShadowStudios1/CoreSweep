@@ -53,7 +53,7 @@ export default function Settings({display,setDisplay,saveScans,toggleSaving,vers
   });
   const ongoing = updates && ['checking','downloading','verifying','waiting','opening'].includes(updates.phase);
   const status = updates?.phase === 'ready' ? (updates.enabled ?
-    'Update ready. Quit CoreSweep and reopen it to install.' : 'Update ready to install.') :
+    'Update ready. Reopen the CoreSweep window to install it.' : 'Update ready to install.') :
     updates?.phase === 'downloading' ? 'Downloading update · ' + updates.percent + '%' :
     updates?.phase === 'current' ? 'CoreSweep is up to date.' :
     updates?.message || (ongoing ? 'Checking for an update…' : '');
@@ -105,7 +105,7 @@ export default function Settings({display,setDisplay,saveScans,toggleSaving,vers
         <Choice title="Hindi navigation" detail="Show sidebar page names in हिन्दी." value={display.hindi} change={v=>setDisplay({...display,hindi:v})}/>
       </Group>
       <Group title="Software updates" icon={<DownloadSimple/>}>
-        <Choice title="Check and download updates automatically" detail="Check once an hour while CoreSweep is running. Install a downloaded update the next time you open CoreSweep after quitting."
+        <Choice title="Update CoreSweep automatically" detail="Check every hour in the background. When you open CoreSweep, install the latest version directly."
           value={!!updates?.enabled} disabled={busy || !updates} change={enabled=>void save(async()=>setUpdates(await bridge.setAutomaticUpdates(enabled)))}/>
         <div className="actions setting-updates"><button className="action" disabled={busy || !!ongoing}
           onClick={()=>void save(async()=>setUpdates(await bridge.checkUpdates()))}><ArrowClockwise/> Check now</button>

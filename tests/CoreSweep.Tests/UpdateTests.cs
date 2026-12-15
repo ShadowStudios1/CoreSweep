@@ -80,7 +80,7 @@ public sealed class UpdateTests : IDisposable
         Assert.Equal("ready", service.Status.Phase);
         Assert.Empty(_opened);
         Assert.True(service.HasPendingInstaller);
-        var check = service.ApplyPendingAsync();
+        var check = service.InstallLatestAsync();
         await Task.WhenAny(waiting.Task, check).WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal("waiting", service.Status.Phase);
         await service.CheckAsync();
@@ -99,6 +99,78 @@ public sealed class UpdateTests : IDisposable
         await service.CheckAsync();
         Assert.Equal(4, _server.Downloads);
         Assert.Equal(_server.Bytes, File.ReadAllBytes(_opened[0]));
+    }
+
+    [Fact]
+    public async Task VerifyPublishedSetupWhenRequested()
+    {
+        if (Environment.GetEnvironmentVariable("CORESWEEP_TEST_RELEASE") is not { Length: > 0 } version) return;
+        using var client = GitHubUpdates.CreateClient();
+        using var service = new UpdateService(client, new Version(2, 1, 0), _dir.FullName, _activity,
+            true, _ => { }, _opened.Add);
+        // Exercise the real API, redirect, checksum and PE metadata without running Setup.
+        Assert.True(await service.InstallLatestAsync(), service.Status.Message);
+        Assert.Equal(version, service.Status.Version);
+        Assert.Single(_opened);
+    }
+
+    [Fact]
+    public async Task StartupJumpsDirectlyFromOldVersionWithoutCachedSetup()
+    {
+        using var service = Service();
+        Assert.False(service.HasPendingInstaller);
+        Assert.True(await service.InstallLatestAsync());
+        Assert.Equal(1, _server.Checks);
+        Assert.Equal(1, _server.Downloads);
+        Assert.Equal(InstallerEngine.AppVersion, service.Status.Version);
+        Assert.Equal(_server.Bytes, File.ReadAllBytes(Assert.Single(_opened)));
+    }
+
+    [Fact]
+    public async Task StartupReplacesObsoleteCacheAndHonorsOptOut()
+    {
+        string path = Path.Combine(_dir.FullName, GitHubUpdates.Installer);
+        File.WriteAllText(path, "obsolete setup");
+        using var service = Service(false);
+        Assert.False(await service.InstallLatestAsync());
+        Assert.Equal(0, _server.Checks);
+        service.SetEnabled(true);
+        _server.Offline = true;
+        Assert.False(await service.InstallLatestAsync());
+        Assert.Empty(_opened);
+        _server.Offline = false;
+        Assert.True(await service.InstallLatestAsync());
+        Assert.Equal(_server.Bytes, File.ReadAllBytes(Assert.Single(_opened)));
+    }
+
+    [Fact]
+    public async Task LaterCancelsStartupAndLeavesBackgroundDownloadAlone()
+    {
+        using var service = Service();
+        using var lease = new FileStream(Path.Combine(_dir.FullName, "download.lock"), FileMode.CreateNew,
+            FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
+        var launch = service.InstallLatestAsync();
+        service.Dispose();
+        Assert.False(await launch.WaitAsync(TimeSpan.FromSeconds(2)));
+        Assert.Empty(_opened);
+        Assert.Equal(0, _server.Downloads);
+    }
+
+    [Fact]
+    public async Task StartupUsesDownloadAlreadyInProgressInTray()
+    {
+        using var service = Service();
+        Task<bool> launch;
+        using (var lease = new FileStream(Path.Combine(_dir.FullName, "download.lock"), FileMode.CreateNew,
+            FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose))
+        {
+            launch = service.InstallLatestAsync();
+            Assert.False(launch.IsCompleted);
+            File.WriteAllBytes(Path.Combine(_dir.FullName, GitHubUpdates.Installer), _server.Bytes);
+        }
+        Assert.True(await launch.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(0, _server.Downloads);
+        Assert.Single(_opened);
     }
 
     [Theory]

@@ -15,7 +15,7 @@
 
 ![CoreSweep overview showing file types, age bands, cleanup estimates and possible copies](docs/images/overview.png)
 
-CoreSweep 3.3.0 helps you see what uses space and choose what to remove. Scan a drive or folder for cleanup suggestions, or open Cache cleaner to check supported apps without a drive scan. Search, charts and cleanup suggestions share the local scan index.
+CoreSweep 3.3.1 helps you see what uses space and choose what to remove. Scan a drive or folder for cleanup suggestions, or open Cache cleaner to check supported apps without a drive scan. Search, charts and cleanup suggestions share the local scan index.
 
 ## Install or update
 
@@ -37,9 +37,9 @@ To verify a published installer against GitHub Actions build provenance, run `gh
 
 ### Automatic updates
 
-Open **Settings → Software updates** to check for an update or control automatic checks. CoreSweep checks 30 seconds after launch and roughly once an hour while running. It saves a verified download while you work.
+Open **Settings → Software updates** to check for an update or control automatic checks. CoreSweep checks GitHub when you open the installed app and downloads updates in the background about once an hour.
 
-Choose **Quit CoreSweep** from Settings or the icon next to the Windows clock. The next time you open the installed app, a small update window shows progress and CoreSweep reopens when it finishes.
+Close and reopen the window to install the latest stable version, even if CoreSweep is still running beside the clock. You can skip intermediate releases. CoreSweep verifies the installer and reopens after the update.
 
 ![CoreSweep Settings with background, display, and update preferences](docs/images/settings.png)
 

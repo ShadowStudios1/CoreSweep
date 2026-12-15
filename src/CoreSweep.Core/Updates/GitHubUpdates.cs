@@ -27,6 +27,7 @@ internal sealed class GitHubUpdates(HttpClient client)
     internal async Task<SetupRelease?> LatestAsync(Version current, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, Latest);
+        request.Headers.CacheControl = new() { NoCache = true };
         request.Headers.Accept.ParseAdd("application/vnd.github+json");
         using var response = await client.SendAsync(request, ct);
         if (response.StatusCode != HttpStatusCode.OK) throw new HttpRequestException("GitHub release check failed.");
